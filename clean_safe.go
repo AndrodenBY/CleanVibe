@@ -1,0 +1,313 @@
+//go:build windows
+
+package main
+
+import (
+	"bufio"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// clOpts drives one delete walk. The same walk runs for scan (Dry) and clean.
+type clOpts struct {
+	Dry       bool
+	Cutoff    time.Time // files modified after this stay; zero = no filter
+	Keep      []string  // whitelist: a path keeps itself and everything below
+	FilesOnly bool      // walk mode: delete files, keep folders
+	Recycle   bool      // send files to the Recycle Bin instead of deleting
+	batch     []clBatched
+}
+
+type clBatched struct {
+	path string
+	size int64
+}
+
+type clStats struct {
+	Size   int64    `json:"bytes"`
+	Files  int      `json:"files"`
+	Locked int      `json:"locked"`
+	Errors int      `json:"errors"`
+	Recent int      `json:"recent"`
+	Kept   int      `json:"kept"`
+	Denied int      `json:"denied"`
+	Links  int      `json:"links"`
+	Msgs   []string `json:"messages,omitempty"`
+}
+
+func (a *clStats) add(b clStats) {
+	a.Size += b.Size
+	a.Files += b.Files
+	a.Locked += b.Locked
+	a.Errors += b.Errors
+	a.Recent += b.Recent
+	a.Kept += b.Kept
+	a.Denied += b.Denied
+	a.Links += b.Links
+	a.Msgs = append(a.Msgs, b.Msgs...)
+}
+
+// clIsLink reports a junction, symlink or other reparse point.
+// Go 1.27 reports a junction as ModeIrregular; the attribute check is the backstop.
+func clIsLink(fi fs.FileInfo) bool {
+	if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		return true
+	}
+	if a, ok := fi.Sys().(*syscall.Win32FileAttributeData); ok {
+		return a.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
+	}
+	return false
+}
+
+func clLockedErr(err error) bool {
+	var e syscall.Errno
+	return errors.As(err, &e) && (e == 32 || e == 33 || e == 5) // sharing, lock, access denied
+}
+
+func (st *clStats) fail(p string, err error) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case clLockedErr(err):
+		st.Locked++
+	default:
+		st.Errors++
+		if len(st.Msgs) < 5 {
+			st.Msgs = append(st.Msgs, p+": "+err.Error())
+		}
+	}
+}
+
+func clRemove(p string) error {
+	err := os.Remove(p)
+	var e syscall.Errno
+	if err != nil && errors.As(err, &e) && e == 5 { // read-only attribute is one cause of access denied
+		if u, e2 := windows.UTF16PtrFromString(p); e2 == nil && windows.SetFileAttributes(u, windows.FILE_ATTRIBUTE_NORMAL) == nil {
+			err = os.Remove(p)
+		}
+	}
+	return err
+}
+
+// clRecycleFn is replaced in tests so they never touch the real Recycle Bin.
+var clRecycleFn = clRecycle
+
+func (o *clOpts) skip(p string, st *clStats) bool {
+	if clDenied(p) {
+		st.Denied++
+		return true
+	}
+	if clKept(p, o.Keep) {
+		st.Kept++
+		return true
+	}
+	return false
+}
+
+// eat deletes (or, in Dry mode, counts) p. A link is removed as a link and never entered.
+// self=false keeps p itself (used for the top folder of a "dir" or "walk" rule).
+func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
+	if o.skip(p, st) {
+		return
+	}
+	switch {
+	case clIsLink(fi):
+		st.Links++
+		if !o.Dry {
+			if err := clRemove(p); err != nil {
+				st.fail(p, err)
+			}
+		}
+	case fi.IsDir():
+		ents, err := os.ReadDir(p)
+		if err != nil {
+			st.fail(p, err)
+			return
+		}
+		for _, e := range ents {
+			cfi, err := e.Info()
+			if err != nil {
+				st.fail(p, err)
+				continue
+			}
+			o.eat(filepath.Join(p, e.Name()), cfi, st, true)
+		}
+		if self && !o.FilesOnly && !o.Dry && !o.Recycle {
+			os.Remove(p) // fails when something stays inside: that is fine
+		}
+	default:
+		if !o.Cutoff.IsZero() && fi.ModTime().After(o.Cutoff) {
+			st.Recent++
+			return
+		}
+		switch {
+		case o.Dry:
+		case o.Recycle:
+			o.batch = append(o.batch, clBatched{p, fi.Size()})
+			return
+		default:
+			if err := clRemove(p); err != nil {
+				st.fail(p, err)
+				return
+			}
+		}
+		st.Size += fi.Size()
+		st.Files++
+	}
+}
+
+// flush sends queued files to the Recycle Bin (Recycle mode only).
+func (o *clOpts) flush(st *clStats) {
+	for len(o.batch) > 0 {
+		n := min(len(o.batch), 300)
+		part := o.batch[:n]
+		o.batch = o.batch[n:]
+		paths := make([]string, n)
+		for i, b := range part {
+			paths[i] = b.path
+		}
+		if err := clRecycleFn(paths); err != nil {
+			st.Errors++
+			st.Msgs = append(st.Msgs, "recycle: "+err.Error())
+			continue
+		}
+		for _, b := range part {
+			st.Size += b.size
+			st.Files++
+		}
+	}
+}
+
+// ---- deny list ----
+
+var clWinAllow = []string{"Temp", "SoftwareDistribution", "SoftwareDistribution.old", "Minidump", "Prefetch", "Logs", "LiveKernelReports", "memory.dmp"}
+
+// clDenied: true when deleting p could remove a protected folder.
+// Exact folders and their parents are denied; Program Files and Windows are denied as whole trees
+// (Windows keeps a short allow list).
+func clDenied(p string) bool {
+	if !filepath.IsAbs(p) {
+		return true
+	}
+	p = clNorm(p)
+	if len(p) <= 3 { // drive root
+		return true
+	}
+	env := func(k string) string { return strings.ToLower(filepath.Clean(os.Getenv(k))) }
+	valid := func(s string) bool { return s != "." && len(s) > 3 }
+	prof := env("USERPROFILE")
+	exact := []string{env("SystemDrive") + `\`, env("PUBLIC"), env("ProgramData"), env("APPDATA"), env("LOCALAPPDATA"), filepath.Dir(env("LOCALAPPDATA"))}
+	if valid(prof) {
+		exact = append(exact, prof)
+		for _, s := range []string{"Documents", "Desktop", "Downloads", "Pictures", "Videos", "Music", "OneDrive", "AppData"} {
+			exact = append(exact, strings.ToLower(filepath.Join(prof, s)))
+		}
+	}
+	for _, e := range exact {
+		if valid(e) && (p == e || strings.HasPrefix(e, p+`\`)) { // p is e or a parent of e
+			return true
+		}
+	}
+	for _, k := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
+		if t := env(k); valid(t) && underOrEq(p, t) {
+			return true
+		}
+	}
+	if w := env("WINDIR"); valid(w) && underOrEq(p, w) {
+		for _, a := range clWinAllow {
+			if underOrEq(p, filepath.Join(w, a)) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// clNorm gives one comparable form: no \\?\ prefix, 8.3 short names turned into long names, cleaned, lower case.
+func clNorm(p string) string {
+	p = strings.TrimPrefix(p, `\\?\`)
+	if strings.Contains(p, "~") {
+		p = clLong(p) // ponytail: one syscall per path with ~; add a cache if profiles with 8.3 names are slow
+	}
+	return strings.ToLower(filepath.Clean(p))
+}
+
+// clLong expands 8.3 names in the longest existing part of p.
+func clLong(p string) string {
+	rest := ""
+	for cur := filepath.Clean(p); ; {
+		if u, err := windows.UTF16PtrFromString(cur); err == nil {
+			buf := make([]uint16, 1024)
+			if n, err := windows.GetLongPathName(u, &buf[0], uint32(len(buf))); err == nil && n > 0 && int(n) <= len(buf) {
+				return filepath.Join(windows.UTF16ToString(buf[:n]), rest)
+			}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
+}
+
+// ---- whitelist ----
+
+func clKeepFile() string { return filepath.Join(os.Getenv("APPDATA"), "CleanVibe", "keep.txt") }
+
+// clLoadKeep reads one path per line; blank lines and # comments are ignored.
+func clLoadKeep(file string) []string {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var keep []string
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		l := strings.TrimSpace(sc.Text())
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		if x, ok := clExpand(l); ok {
+			keep = append(keep, filepath.Clean(x))
+		}
+	}
+	return keep
+}
+
+func clKept(p string, keep []string) bool {
+	for _, k := range keep {
+		if underOrEq(clNorm(p), clNorm(k)) {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- processes and privileges ----
+
+func clProcesses() (map[string]bool, error) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(snap)
+	pe := windows.ProcessEntry32{}
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	m := map[string]bool{}
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		m[strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))] = true
+	}
+	return m, nil
+}
+
+func clElevated() bool { return windows.GetCurrentProcessToken().IsElevated() }

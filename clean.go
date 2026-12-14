@@ -1,0 +1,374 @@
+//go:build windows
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// clItem is one rule (or one detected folder) with its scan numbers and, after a real run, its result.
+type clItem struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Kind  string   `json:"kind"` // safe | unsafe | detected
+	Admin bool     `json:"admin,omitempty"`
+	Exes  []string `json:"exes,omitempty"`
+	Paths []string `json:"paths"`
+	Skip  string   `json:"skipped,omitempty"`
+	clStats
+
+	mode   string
+	minAge time.Duration
+}
+
+// clEnv holds the machine facts a run needs. Tests replace it.
+type clEnv struct {
+	Running  map[string]bool
+	RunErr   error
+	Elevated bool
+	Keep     []string
+}
+
+// clWalks counts delete walks (one per path). A dry clean must not add walks beyond the scan.
+var clWalks int
+
+// scanItems builds items from rules and, when detected is true, the name-based search.
+// Every path is walked once in dry mode: that gives size and file count.
+func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
+	var items []*clItem
+	var all []string
+	for _, r := range rules {
+		it := &clItem{ID: r.ID, Name: r.Name, Kind: "unsafe", Admin: r.Admin, Exes: r.Exes, mode: r.Kind,
+			minAge: time.Duration(r.MinAgeHours * float64(time.Hour)), Paths: r.units()}
+		if r.Safe {
+			it.Kind = "safe"
+		}
+		all = append(all, it.Paths...)
+		it.measure(keep)
+		items = append(items, it)
+	}
+	if detected {
+		items = append(items, clDetectItems(all, keep)...)
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Size > items[j].Size })
+	return items
+}
+
+func (it *clItem) opts(dry bool, keep []string) *clOpts {
+	o := &clOpts{Dry: dry, Keep: keep, FilesOnly: it.mode == "walk"}
+	if it.minAge > 0 {
+		o.Cutoff = time.Now().Add(-it.minAge)
+	}
+	return o
+}
+
+// run walks every path of the item. Dry counts, otherwise deletes (or recycles when recycle is true).
+func (it *clItem) run(dry, recycle bool, keep []string) clStats {
+	var st clStats
+	links := 0
+	for _, p := range it.Paths {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			continue
+		}
+		if clIsLink(fi) && it.mode != "glob" { // never enter or delete through a root link
+			links++
+			st.Links++
+			continue
+		}
+		if it.mode != "glob" && !fi.IsDir() { // dir and walk rules work on folders only
+			continue
+		}
+		clWalks++
+		o := it.opts(dry, keep)
+		o.Recycle = recycle
+		o.eat(p, fi, &st, it.mode == "glob")
+		o.flush(&st)
+	}
+	if links > 0 && links == len(it.Paths) {
+		it.Skip = "link"
+	}
+	return st
+}
+
+func (it *clItem) measure(keep []string) { it.clStats = it.run(true, false, keep) }
+
+// detectItems finds Cache/Logs/Temp-like folders by name. Links are never entered.
+func clDetectItems(known []string, keep []string) []*clItem {
+	// ponytail: name-based heuristic, depth <= 6; add per-app rules if it over/under-matches
+	names := map[string]bool{"cache": true, "code cache": true, "gpucache": true, "dawncache": true,
+		"shadercache": true, "crashpad": true, "crashdumps": true, "logs": true, "temp": true, "tmp": true}
+	var out []*clItem
+	seen := map[string]bool{}
+	for _, root := range []string{os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
+		if root == "" {
+			continue
+		}
+		base := strings.Count(root, `\`)
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() || p == root {
+				return nil
+			}
+			if fi, e := d.Info(); e != nil || clIsLink(fi) || strings.Count(p, `\`)-base > 6 || strings.EqualFold(d.Name(), "Packages") {
+				return filepath.SkipDir
+			}
+			if !names[strings.ToLower(d.Name())] {
+				return nil
+			}
+			k := strings.ToLower(p)
+			covered := seen[k]
+			for _, kp := range known {
+				covered = covered || underOrEq(p, kp)
+			}
+			seen[k] = true
+			if !covered {
+				it := &clItem{ID: "detected", Name: p, Kind: "detected", Paths: []string{p}, mode: "dir"}
+				it.measure(keep)
+				if it.Size > 0 {
+					out = append(out, it)
+				}
+			}
+			return filepath.SkipDir
+		})
+	}
+	return out
+}
+
+// plan marks items that must not run, with the reason.
+func clPlan(items []*clItem, env clEnv) {
+	for _, it := range items {
+		if it.Skip != "" {
+			continue
+		}
+		var run []string
+		for _, e := range it.Exes {
+			if env.Running[strings.ToLower(e)] {
+				run = append(run, e)
+			}
+		}
+		switch {
+		case it.Admin && !env.Elevated:
+			it.Skip = "needs admin, run in an elevated terminal"
+		case len(it.Exes) > 0 && env.RunErr != nil:
+			it.Skip = "cannot list processes: " + env.RunErr.Error()
+		case len(run) > 0:
+			it.Skip = strings.Join(run, ", ") + " is running, close it and try again"
+		}
+	}
+}
+
+type clReport struct {
+	DryRun bool      `json:"dry_run"`
+	Items  []*clItem `json:"items"`
+	Totals struct {
+		Bytes   int64 `json:"bytes"`
+		Files   int   `json:"files"`
+		Locked  int   `json:"locked"`
+		Errors  int   `json:"errors"`
+		Skipped int   `json:"skipped"`
+	} `json:"totals"`
+	NotIncluded int `json:"not_included,omitempty"`
+}
+
+type clFlagSet struct{ yes, all, json, verbose, recycle bool }
+
+func clFlags(args []string) (f clFlagSet, err error) {
+	for _, a := range args {
+		switch a {
+		case "--yes":
+			f.yes = true
+		case "--all":
+			f.all = true
+		case "--json":
+			f.json = true
+		case "--verbose":
+			f.verbose = true
+		case "--recycle":
+			f.recycle = true
+		default:
+			err = fmt.Errorf("unknown flag %q", a)
+		}
+	}
+	return
+}
+
+func clEnvNow() clEnv {
+	r, err := clProcesses()
+	return clEnv{Running: r, RunErr: err, Elevated: clElevated(), Keep: clLoadKeep(clKeepFile())}
+}
+
+// execute runs the plan: dry run only counts, a real run deletes and replaces counters with real results.
+func clExecute(items []*clItem, f clFlagSet, env clEnv) clReport {
+	rep := clReport{DryRun: !f.yes, Items: []*clItem{}}
+	for _, it := range items {
+		if it.Skip == "" && f.yes {
+			it.clStats = it.run(false, f.recycle && it.Kind == "detected", env.Keep)
+		}
+		if it.Skip != "" {
+			rep.Totals.Skipped++
+			continue
+		}
+		rep.Items = append(rep.Items, it)
+		rep.Totals.Bytes += it.Size
+		rep.Totals.Files += it.Files
+		rep.Totals.Locked += it.Locked
+		rep.Totals.Errors += it.Errors
+	}
+	for _, it := range items {
+		if it.Skip != "" {
+			rep.Items = append(rep.Items, it)
+		}
+	}
+	return rep
+}
+
+func clRenderClean(w io.Writer, rep clReport, f clFlagSet) {
+	verb := "would free"
+	if f.recycle {
+		verb = "would recycle"
+	}
+	if !rep.DryRun {
+		verb = "freed"
+		if f.recycle {
+			verb = "recycled"
+		}
+	}
+	for _, it := range rep.Items {
+		if it.Skip != "" {
+			fmt.Fprintf(w, "%-13s %10s  %s: %s\n", "skipped", "-", it.Name, it.Skip)
+			continue
+		}
+		if it.Size == 0 && it.Files == 0 && it.Locked == 0 && it.Errors == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "%-13s %10s  %6d files  %s%s\n", verb, human(it.Size), it.Files, it.Name, clNotes(it))
+		if f.verbose {
+			for _, p := range it.Paths {
+				fmt.Fprintf(w, "%-13s %10s  %6s        %s\n", "", "", "", p)
+			}
+		}
+		for _, m := range it.Msgs {
+			fmt.Fprintf(w, "    error: %s\n", m)
+		}
+	}
+	t := rep.Totals
+	fmt.Fprintf(w, "\nTotal: %s %s in %d files. Locked: %d. Errors: %d. Skipped: %d.\n", verb, human(t.Bytes), t.Files, t.Locked, t.Errors, t.Skipped)
+	if rep.NotIncluded > 0 {
+		fmt.Fprintf(w, "%d not-safe rules and all detected folders are not included. Use --all.\n", rep.NotIncluded)
+	}
+	if rep.DryRun {
+		fmt.Fprintln(w, "Dry run, nothing deleted. Use --yes to clean.")
+	}
+}
+
+func clNotes(it *clItem) string {
+	var n []string
+	for _, x := range []struct {
+		c int
+		s string
+	}{{it.Locked, "locked"}, {it.Errors, "errors"}, {it.Recent, "recent kept"}, {it.Kept, "whitelisted"}, {it.Denied, "denied"}, {it.Links, "links"}} {
+		if x.c > 0 {
+			n = append(n, fmt.Sprintf("%d %s", x.c, x.s))
+		}
+	}
+	if len(n) == 0 {
+		return ""
+	}
+	return "  [" + strings.Join(n, ", ") + "]"
+}
+
+func clUsage(err error) {
+	fmt.Fprintln(os.Stderr, "error:", err)
+	usage()
+}
+
+func cleanCmd(args []string) error {
+	f, err := clFlags(args)
+	if err != nil {
+		clUsage(err)
+	}
+	rules, warn, err := clLoadRules()
+	if err != nil {
+		return err
+	}
+	if warn != nil {
+		fmt.Fprintln(os.Stderr, "warning:", warn)
+	}
+	return clCleanWith(os.Stdout, f, rules, clEnvNow())
+}
+
+// clCleanWith runs clean for the given rules and machine facts (tests inject both).
+func clCleanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
+	var use []clRule
+	notIncl := 0
+	for _, r := range rules {
+		if r.Safe || f.all {
+			use = append(use, r)
+		} else {
+			notIncl++
+		}
+	}
+	items := clScanItems(use, f.all, env.Keep)
+	clPlan(items, env)
+	rep := clExecute(items, f, env)
+	if !f.all {
+		rep.NotIncluded = notIncl
+	}
+	if f.json {
+		return json.NewEncoder(w).Encode(rep)
+	}
+	clRenderClean(w, rep, f)
+	return nil
+}
+
+func clRenderScan(w io.Writer, items []*clItem, env clEnv) {
+	for _, it := range items {
+		if it.Size == 0 && it.Skip == "" {
+			continue
+		}
+		note := clNotes(it)
+		if it.Skip != "" {
+			note += "  (" + it.Skip + ")"
+		}
+		fmt.Fprintf(w, "%10s  %6d files  %-8s  %s%s\n", human(it.Size), it.Files, it.Kind, it.Name, note)
+	}
+}
+
+func scanCmd(args []string) error {
+	f, err := clFlags(args)
+	if err != nil || f.yes || f.all || f.verbose || f.recycle {
+		if err == nil {
+			err = fmt.Errorf("scan accepts only --json")
+		}
+		clUsage(err)
+	}
+	rules, warn, err := clLoadRules()
+	if err != nil {
+		return err
+	}
+	if warn != nil {
+		fmt.Fprintln(os.Stderr, "warning:", warn)
+	}
+	return clScanWith(os.Stdout, f, rules, clEnvNow())
+}
+
+func clScanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
+	items := clScanItems(rules, true, env.Keep)
+	clPlan(items, env)
+	if items == nil {
+		items = []*clItem{}
+	}
+	if f.json {
+		return json.NewEncoder(w).Encode(map[string]any{"items": items})
+	}
+	clRenderScan(w, items, env)
+	return nil
+}

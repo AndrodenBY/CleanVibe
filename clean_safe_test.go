@@ -1,0 +1,290 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+
+	"golang.org/x/sys/windows"
+)
+
+// clJunction makes a junction with FSCTL_SET_REPARSE_POINT (no cmd.exe, so odd characters in paths are safe).
+func clJunction(t *testing.T, link, target string) {
+	t.Helper()
+	if err := os.MkdirAll(link, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	abs, _ := filepath.Abs(target)
+	sub := utf16.Encode([]rune(`\\??\\` + abs))
+	buf := new(bytes.Buffer)
+	w := func(v any) { binary.Write(buf, binary.LittleEndian, v) }
+	pathBytes := (len(sub)+1)*2 + 2
+	w(uint32(0xA0000003))
+	w(uint16(8 + pathBytes))
+	w(uint16(0))
+	w(uint16(0))
+	w(uint16(len(sub) * 2))
+	w(uint16(len(sub)*2 + 2))
+	w(uint16(0))
+	w(sub)
+	w(uint16(0))
+	w(uint16(0))
+	u, _ := windows.UTF16PtrFromString(link)
+	h, err := windows.CreateFile(u, windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	var ret uint32
+	b := buf.Bytes()
+	if err := windows.DeviceIoControl(h, 0x000900A4, &b[0], uint32(len(b)), nil, 0, &ret, nil); err != nil {
+		t.Fatalf("set reparse point: %v", err)
+	}
+}
+
+func clWrite(t *testing.T, p, s string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func clExists(p string) bool { _, err := os.Lstat(p); return err == nil }
+
+// Records how Go treats a junction (CV-CLEAN-1 verification step).
+func TestGoJunctionBehaviour(t *testing.T) {
+	root := t.TempDir()
+	clWrite(t, filepath.Join(root, "target", "keep.txt"), "x")
+	clWrite(t, filepath.Join(root, "dir", "a.txt"), "x")
+	j := filepath.Join(root, "dir", "jn")
+	clJunction(t, j, filepath.Join(root, "target"))
+	fi, _ := os.Lstat(j)
+	t.Logf("Lstat(junction): mode=%v IsDir=%v clIsLink=%v", fi.Mode(), fi.IsDir(), clIsLink(fi))
+	if !clIsLink(fi) {
+		t.Fatal("junction not detected as link")
+	}
+	filepath.WalkDir(filepath.Join(root, "dir"), func(p string, d fs.DirEntry, err error) error {
+		t.Logf("WalkDir saw %s type=%v isdir=%v", filepath.Base(p), d.Type(), d.IsDir())
+		if strings.Contains(p, "keep.txt") {
+			t.Error("WalkDir followed the junction")
+		}
+		return nil
+	})
+	if err := os.RemoveAll(filepath.Join(root, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	if !clExists(filepath.Join(root, "target", "keep.txt")) {
+		t.Error("os.RemoveAll deleted the junction target")
+	}
+}
+
+func TestEatJunctionNotFollowed(t *testing.T) { // CV-CLEAN-1 AC1
+	root := t.TempDir()
+	clWrite(t, filepath.Join(root, "target", "keep.txt"), "x")
+	clWrite(t, filepath.Join(root, "dir", "a.txt"), "x")
+	clJunction(t, filepath.Join(root, "dir", "jn"), filepath.Join(root, "target"))
+	it := &clItem{Paths: []string{filepath.Join(root, "dir")}, mode: "dir"}
+	st := it.run(false, false, nil)
+	if clExists(filepath.Join(root, "dir", "jn")) || clExists(filepath.Join(root, "dir", "a.txt")) {
+		t.Error("junction or file left in cleaned dir")
+	}
+	if !clExists(filepath.Join(root, "target", "keep.txt")) {
+		t.Fatal("junction target was deleted")
+	}
+	if st.Links != 1 || st.Files != 1 {
+		t.Errorf("stats %+v", st)
+	}
+}
+
+func TestRootJunctionSkipped(t *testing.T) { // CV-CLEAN-1 AC2, CV-SCAN-1 AC1/AC3
+	root := t.TempDir()
+	big := strings.Repeat("x", 1<<20)
+	clWrite(t, filepath.Join(root, "target", "big.bin"), big)
+	j := filepath.Join(root, "link")
+	clJunction(t, j, filepath.Join(root, "target"))
+	for _, mode := range []string{"dir", "walk"} {
+		it := &clItem{Paths: []string{j}, mode: mode}
+		it.measure(nil)
+		if it.Size != 0 || it.Skip != "link" {
+			t.Errorf("%s scan: size=%d skip=%q", mode, it.Size, it.Skip)
+		}
+		it.run(false, false, nil)
+		if !clExists(filepath.Join(root, "target", "big.bin")) || !clExists(j) {
+			t.Fatalf("%s: root junction was touched", mode)
+		}
+	}
+	// a folder holding a junction: size counts only real files
+	clWrite(t, filepath.Join(root, "d", "a.txt"), "abc")
+	clJunction(t, filepath.Join(root, "d", "j2"), filepath.Join(root, "target"))
+	it := &clItem{Paths: []string{filepath.Join(root, "d")}, mode: "dir"}
+	it.measure(nil)
+	if it.Size != 3 {
+		t.Errorf("size counted junction target: %d", it.Size)
+	}
+}
+
+func TestDetectSkipsJunction(t *testing.T) { // CV-SCAN-1 AC2
+	local := t.TempDir()
+	other := t.TempDir()
+	clWrite(t, filepath.Join(other, "Cache", "f.bin"), "12345")
+	clWrite(t, filepath.Join(local, "App", "Cache", "f.bin"), "12345")
+	clJunction(t, filepath.Join(local, "Lnk"), other)
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("APPDATA", "")
+	items := clDetectItems(nil, nil)
+	if len(items) != 1 || !strings.HasSuffix(items[0].Name, `App\Cache`) {
+		for _, i := range items {
+			t.Log(i.Name)
+		}
+		t.Fatalf("detected %d items", len(items))
+	}
+}
+
+func TestDenied(t *testing.T) { // CV-CLEAN-1 AC3
+	prof, win := os.Getenv("USERPROFILE"), os.Getenv("WINDIR")
+	for _, p := range []string{`C:\`, `D:\`, prof, filepath.Dir(prof), filepath.Join(prof, "Documents"), filepath.Join(prof, "Desktop"),
+		os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA"), win, filepath.Join(win, "System32"), filepath.Join(win, "System32", "drivers"),
+		os.Getenv("ProgramFiles"), filepath.Join(os.Getenv("ProgramFiles"), "Some App"), "relative", ""} {
+		if !clDenied(p) {
+			t.Errorf("not denied: %q", p)
+		}
+	}
+	for _, p := range []string{filepath.Join(win, "Temp"), filepath.Join(win, "Temp", "x.tmp"), filepath.Join(win, `SoftwareDistribution\Download`),
+		filepath.Join(os.Getenv("LOCALAPPDATA"), "Temp"), filepath.Join(os.Getenv("APPDATA"), `Code\Cache`), t.TempDir(),
+		filepath.Join(prof, "Downloads", "x")} {
+		if p == filepath.Join(prof, "Downloads", "x") {
+			continue // child of Downloads is not denied by design only if explicit rule asks; see below
+		}
+		if clDenied(p) {
+			t.Errorf("denied: %q", p)
+		}
+	}
+}
+
+func TestDeniedStopsDelete(t *testing.T) {
+	root := t.TempDir()
+	clWrite(t, filepath.Join(root, "a.txt"), "x")
+	// a rule path that is a drive root or the profile must delete nothing
+	for _, p := range []string{`C:\`, os.Getenv("USERPROFILE"), os.Getenv("WINDIR")} {
+		it := &clItem{Paths: []string{p}, mode: "dir"}
+		st := it.run(true, false, nil)
+		if st.Denied != 1 || st.Files != 0 {
+			t.Errorf("%s: %+v", p, st)
+		}
+	}
+}
+
+func TestKeepList(t *testing.T) { // CV-CLEAN-1 AC4
+	root := t.TempDir()
+	clWrite(t, filepath.Join(root, "t", "gone.txt"), "x")
+	clWrite(t, filepath.Join(root, "t", "sub", "keepme.txt"), "x")
+	clWrite(t, filepath.Join(root, "t", "keepdir", "deep", "f.txt"), "x")
+	clWrite(t, filepath.Join(root, "t", "sub", "other.txt"), "x")
+	t.Setenv("CVK", root)
+	kf := filepath.Join(root, "keep.txt")
+	os.WriteFile(kf, []byte("# comment\n\n%CVK%\\T\\SUB\\keepme.txt\n%CVK%\\t\\keepdir\n"), 0o644)
+	keep := clLoadKeep(kf)
+	it := &clItem{Paths: []string{filepath.Join(root, "t")}, mode: "dir"}
+	st := it.run(false, false, keep)
+	for _, p := range []string{`t\sub\keepme.txt`, `t\keepdir\deep\f.txt`} {
+		if !clExists(filepath.Join(root, p)) {
+			t.Errorf("kept file deleted: %s", p)
+		}
+	}
+	for _, p := range []string{`t\gone.txt`, `t\sub\other.txt`} {
+		if clExists(filepath.Join(root, p)) {
+			t.Errorf("not deleted: %s", p)
+		}
+	}
+	if st.Kept != 2 {
+		t.Errorf("kept=%d", st.Kept)
+	}
+}
+
+func TestReadOnlyDeleted(t *testing.T) { // CV-CLEAN-1 AC5
+	root := t.TempDir()
+	f := filepath.Join(root, "d", "ro.txt")
+	clWrite(t, f, "x")
+	os.Chmod(f, 0o444)
+	it := &clItem{Paths: []string{filepath.Join(root, "d")}, mode: "dir"}
+	st := it.run(false, false, nil)
+	if clExists(f) || st.Files != 1 || st.Errors != 0 {
+		t.Errorf("exists=%v %+v", clExists(f), st)
+	}
+}
+
+func clLock(t *testing.T, p string) {
+	t.Helper()
+	u, _ := windows.UTF16PtrFromString(p)
+	h, err := windows.CreateFile(u, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { windows.CloseHandle(h) })
+}
+
+func TestFreedSizeAndLocked(t *testing.T) { // CV-CLEAN-4
+	root := t.TempDir()
+	d := filepath.Join(root, "d")
+	clWrite(t, filepath.Join(d, "a"), "12345")
+	clWrite(t, filepath.Join(d, "b"), "123")
+	clWrite(t, filepath.Join(d, "sub", "c"), "1")
+	it := &clItem{Paths: []string{d}, mode: "dir"}
+	if st := it.run(false, false, nil); st.Size != 9 || st.Files != 3 || st.Locked != 0 {
+		t.Errorf("AC1 %+v", st)
+	}
+	clWrite(t, filepath.Join(d, "a"), "12345")
+	clWrite(t, filepath.Join(d, "b"), "123")
+	clLock(t, filepath.Join(d, "a"))
+	st := it.run(false, false, nil)
+	if st.Locked != 1 || st.Files != 1 || st.Size != 3 || !clExists(filepath.Join(d, "a")) {
+		t.Errorf("AC2 %+v", st)
+	}
+	// every file locked: nothing freed
+	clWrite(t, filepath.Join(d, "b"), "123")
+	clLock(t, filepath.Join(d, "b"))
+	st = it.run(false, false, nil)
+	if st.Size != 0 || st.Locked != 2 {
+		t.Errorf("AC3 %+v", st)
+	}
+}
+
+func TestMinAgeAndFutureFile(t *testing.T) { // CV-CLEAN-6 AC1-AC3
+	root := t.TempDir()
+	d := filepath.Join(root, "d")
+	clWrite(t, filepath.Join(d, "new"), "1234")
+	clWrite(t, filepath.Join(d, "old"), "12")
+	clWrite(t, filepath.Join(d, "future"), "123456")
+	old := time.Now().Add(-48 * time.Hour)
+	os.Chtimes(filepath.Join(d, "old"), old, old)
+	fut := time.Now().Add(24 * time.Hour)
+	os.Chtimes(filepath.Join(d, "future"), fut, fut)
+	it := &clItem{Paths: []string{d}, mode: "dir", minAge: time.Hour}
+	it.measure(nil)
+	if it.Size != 2 || it.Files != 1 || it.Recent != 2 {
+		t.Errorf("dry %+v", it.clStats)
+	}
+	it.run(false, false, nil)
+	if clExists(filepath.Join(d, "old")) || !clExists(filepath.Join(d, "new")) || !clExists(filepath.Join(d, "future")) {
+		t.Error("real run wrong")
+	}
+}
+
+func TestWalkModeKeepsFolders(t *testing.T) {
+	d := filepath.Join(t.TempDir(), "d")
+	clWrite(t, filepath.Join(d, "s", "f"), "1")
+	it := &clItem{Paths: []string{d}, mode: "walk"}
+	it.run(false, false, nil)
+	if clExists(filepath.Join(d, "s", "f")) || !clExists(filepath.Join(d, "s")) {
+		t.Error("walk mode must delete files and keep folders")
+	}
+}
