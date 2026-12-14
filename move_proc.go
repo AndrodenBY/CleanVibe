@@ -1,0 +1,137 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+// runningUnder lists processes (exe or loaded module) and running services under dir.
+// Processes that deny access are skipped.
+func runningUnder(dir string) []string {
+	var out []string
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err == nil {
+		defer windows.CloseHandle(snap)
+		pe := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+		for e := windows.Process32First(snap, &pe); e == nil; e = windows.Process32Next(snap, &pe) {
+			if int(pe.ProcessID) == os.Getpid() || pe.ProcessID == 0 {
+				continue
+			}
+			if hit := procHit(pe.ProcessID, dir); hit != "" {
+				out = append(out, fmt.Sprintf("process %s (PID %d): %s", windows.UTF16ToString(pe.ExeFile[:]), pe.ProcessID, hit))
+			}
+		}
+	}
+	return append(out, servicesUnder(dir)...)
+}
+
+func procHit(pid uint32, dir string) string {
+	if h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid); err == nil {
+		buf, n := make([]uint16, 1024), uint32(1024)
+		if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) == nil && underOrEq(windows.UTF16ToString(buf[:n]), dir) {
+			windows.CloseHandle(h)
+			return windows.UTF16ToString(buf[:n])
+		}
+		windows.CloseHandle(h)
+	}
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPMODULE|windows.TH32CS_SNAPMODULE32, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(snap)
+	me := windows.ModuleEntry32{Size: uint32(unsafe.Sizeof(windows.ModuleEntry32{}))}
+	for e := windows.Module32First(snap, &me); e == nil; e = windows.Module32Next(snap, &me) {
+		if p := windows.UTF16ToString(me.ExePath[:]); underOrEq(p, dir) {
+			return p
+		}
+	}
+	return ""
+}
+
+// imagePathExe returns the exe path of a service ImagePath value:
+// quotes, arguments and %VARS% are handled.
+func imagePathExe(s string) string {
+	s = strings.TrimSpace(expandPct(s))
+	if strings.HasPrefix(s, `"`) {
+		if i := strings.Index(s[1:], `"`); i >= 0 {
+			return s[1 : i+1]
+		}
+		return strings.Trim(s, `"`)
+	}
+	s = strings.TrimPrefix(s, `\??\`)
+	if i := strings.Index(strings.ToLower(s), ".exe"); i >= 0 {
+		return s[:i+4] // path may contain spaces: cut after ".exe"
+	}
+	return s
+}
+
+// expandPct expands %VAR% (the form used in registry values) with the process environment.
+func expandPct(s string) string {
+	out, err := registry.ExpandString(s)
+	if err != nil {
+		return s
+	}
+	return out
+}
+
+func servicesUnder(dir string) (out []string) {
+	root, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services`, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return
+	}
+	names, _ := root.ReadSubKeyNames(-1)
+	root.Close()
+	var scm windows.Handle
+	scm, _ = windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if scm != 0 {
+		defer windows.CloseServiceHandle(scm)
+	}
+	for _, n := range names {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+n, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		img, _, _ := k.GetStringValue("ImagePath")
+		k.Close()
+		if img == "" || !underOrEq(imagePathExe(img), dir) {
+			continue
+		}
+		if serviceRunning(scm, n) {
+			out = append(out, fmt.Sprintf("service %s: %s", n, imagePathExe(img)))
+		}
+	}
+	return
+}
+
+// serviceRunning is true unless the service is known to be stopped.
+func serviceRunning(scm windows.Handle, name string) bool {
+	if scm == 0 {
+		return true
+	}
+	p, _ := windows.UTF16PtrFromString(name)
+	h, err := windows.OpenService(scm, p, windows.SERVICE_QUERY_STATUS)
+	if err != nil {
+		return true
+	}
+	defer windows.CloseServiceHandle(h)
+	var st windows.SERVICE_STATUS
+	if windows.QueryServiceStatus(h, &st) != nil {
+		return true
+	}
+	return st.CurrentState != windows.SERVICE_STOPPED
+}
+
+// checkNotRunning fails with the list of blockers under dir.
+func checkNotRunning(dir string) error {
+	if b := runningUnder(dir); len(b) > 0 {
+		return fmt.Errorf("app is running, close it and retry:\n  %s", strings.Join(b, "\n  "))
+	}
+	return nil
+}
