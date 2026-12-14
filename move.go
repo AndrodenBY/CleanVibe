@@ -1,0 +1,250 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/windows"
+)
+
+// move copies an app folder, leaves a junction at the old path and records each step
+// in the journal. Ctrl+C cancels the copy; once the copy is verified the commit phase
+// ignores it.
+func move(src, dst string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return moveCtx(ctx, src, dst)
+}
+
+// Hooks for tests (production values never change).
+var (
+	mkJunction  = makeJunction
+	removeAllFn = os.RemoveAll
+	driveType   = windows.GetDriveType
+)
+
+// sameVolume compares drive letters (case-insensitive).
+// It is a var so tests can force the copy path (temp folders are all on one drive).
+var sameVolume = func(a, b string) bool {
+	return strings.EqualFold(filepath.VolumeName(a), filepath.VolumeName(b))
+}
+
+// pathRules holds the checks that need no disk access.
+func pathRules(src, dst string) error {
+	if filepath.Dir(src) == src {
+		return fmt.Errorf("refusing to move a drive root")
+	}
+	for _, bad := range []string{os.Getenv("WINDIR"), `C:\Program Files\WindowsApps`} {
+		if bad != "" && underOrEq(src, bad) {
+			return fmt.Errorf("refusing to move system path %s", src)
+		}
+	}
+	for _, root := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"),
+		os.Getenv("ProgramData"), os.Getenv("SystemDrive") + `\Users`} {
+		if root != `\Users` && strings.EqualFold(src, filepath.Clean(root)) {
+			return fmt.Errorf("refusing to move %s itself, move a folder inside it", src)
+		}
+	}
+	if underOrEq(dst, src) {
+		return fmt.Errorf("target %s is inside the source", dst)
+	}
+	if underOrEq(src, dst) {
+		return fmt.Errorf("source %s is inside the target", src)
+	}
+	if v := filepath.VolumeName(dst); len(v) != 2 || v[1] != ':' {
+		return fmt.Errorf("target must be on a local drive letter, not %q", dst)
+	}
+	return nil
+}
+
+func preflight(src, dst string) error {
+	if st, err := os.Lstat(src); err != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 || isJunction(src) {
+		return fmt.Errorf("%s: not a plain directory (already moved?)", src)
+	}
+	if exists(dst) {
+		return fmt.Errorf("%s already exists", dst)
+	}
+	if err := pathRules(src, dst); err != nil {
+		return err
+	}
+	p, _ := windows.UTF16PtrFromString(filepath.VolumeName(dst) + `\`)
+	if driveType(p) != windows.DRIVE_FIXED {
+		return fmt.Errorf("target drive %s is not a local fixed drive", filepath.VolumeName(dst))
+	}
+	return nil
+}
+
+func moveCtx(ctx context.Context, src, dst string) error {
+	src, dst = filepath.Clean(src), filepath.Clean(dst)
+	if err := recoverMoves(); err != nil {
+		return err
+	}
+	if err := preflight(src, dst); err != nil {
+		return err
+	}
+	if err := checkNotRunning(src); err != nil {
+		return err
+	}
+	rec := newRecord(src, dst, sameVolume(src, dst))
+	if rec.Same {
+		fmt.Println("same drive: renaming (no copy)")
+		if err := rec.save(); err != nil { // journal first: no record, no move
+			return fmt.Errorf("cannot write journal: %w", err)
+		}
+		return moveSame(rec)
+	}
+	size := dirSize(src)
+	fmt.Printf("[1/4] checking space: %s needed\n", human(needBytes(size)))
+	if err := checkSpace(dst, size); err != nil {
+		return err
+	}
+	rec.Old = src + ".cleanvibe-old"
+	if err := rec.save(); err != nil {
+		return fmt.Errorf("cannot write journal: %w", err)
+	}
+	fmt.Println("[2/4] copying (Ctrl+C cancels)")
+	if err := copyVerified(ctx, src, dst); err != nil {
+		rec.set(stRolledBack)
+		if errors.Is(err, errCancelled) {
+			return fmt.Errorf("cancelled, target removed, %s is unchanged", src)
+		}
+		return err
+	}
+	rec.set(stCopied)
+	fmt.Println("[3/4] switching folders (Ctrl+C ignored from here)")
+	if err := os.Rename(src, rec.Old); err != nil { // fails if any file inside is in use
+		os.RemoveAll(dst)
+		rec.set(stRolledBack)
+		return fmt.Errorf("app is in use, close it and retry: %w", err)
+	}
+	rec.set(stRenamed)
+	if err := mkJunction(src, dst); err != nil {
+		os.Rename(rec.Old, src)
+		os.RemoveAll(dst)
+		rec.set(stRolledBack)
+		return fmt.Errorf("junction failed: %w", err)
+	}
+	rec.set(stLinked)
+	fmt.Println("[4/4] cleaning up")
+	finishMove(rec)
+	fmt.Printf("moved. %s is now a junction to %s\n", src, dst)
+	return nil
+}
+
+// moveSame renames src to dst on one volume and links back.
+func moveSame(rec *record) error {
+	if err := os.MkdirAll(filepath.Dir(rec.Dst), 0o755); err != nil { // robocopy creates parents; a rename does not
+		rec.set(stRolledBack)
+		return err
+	}
+	if err := os.Rename(rec.Src, rec.Dst); err != nil {
+		rec.set(stRolledBack)
+		return fmt.Errorf("app is in use, close it and retry: %w", err)
+	}
+	if err := mkJunction(rec.Src, rec.Dst); err != nil {
+		os.Rename(rec.Dst, rec.Src)
+		rec.set(stRolledBack)
+		return fmt.Errorf("junction failed: %w", err)
+	}
+	rec.set(stLinked)
+	finishMove(rec)
+	fmt.Printf("moved. %s is now a junction to %s\n", rec.Src, rec.Dst)
+	return nil
+}
+
+// finishMove updates the registry, removes the backup and marks the record done.
+// It is safe to run twice (used by recovery).
+func finishMove(r *record) {
+	if found := findInstallLocations(r.Src); len(found) > 0 {
+		r.Reg = found
+		r.set(r.State) // save old values before changing them
+		for _, c := range found {
+			if err := setInstallLocation(c, r.Dst); err != nil {
+				fmt.Println("warning: could not update registry (run as admin):", err)
+			}
+		}
+	}
+	if r.Old != "" {
+		if err := removeAllFn(r.Old); err != nil {
+			fmt.Printf("warning: move done, but the backup %s was not fully removed: %v\n", r.Old, err)
+		}
+	}
+	r.set(stDone)
+}
+
+// undoMove puts a finished move back: remove junction, restore folder, restore registry.
+func undoMove(path string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	return undoMoveCtx(ctx, path)
+}
+
+func undoMoveCtx(ctx context.Context, path string) error {
+	src, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	rs, err := loadJournal()
+	if err != nil {
+		return err
+	}
+	var r *record
+	for i := range rs {
+		if rs[i].State == stDone && strings.EqualFold(rs[i].Src, src) {
+			r = &rs[i] // newest wins
+		}
+	}
+	if r == nil {
+		return fmt.Errorf("no finished move recorded for %s", src)
+	}
+	if !isJunction(r.Src) {
+		return fmt.Errorf("%s is not a junction, nothing to undo", r.Src)
+	}
+	if !exists(r.Dst) {
+		return fmt.Errorf("target %s is missing, cannot undo", r.Dst)
+	}
+	if err := checkNotRunning(r.Dst); err != nil {
+		return err
+	}
+	if !r.Same {
+		if err := checkSpace(r.Src, dirSize(r.Dst)); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(r.Src); err != nil { // junction only, never RemoveAll
+		return fmt.Errorf("cannot remove junction: %w", err)
+	}
+	relink := func(cause error) error {
+		if e := mkJunction(r.Src, r.Dst); e != nil {
+			return fmt.Errorf("%w (and could not restore the junction: %v)", cause, e)
+		}
+		return cause
+	}
+	if r.Same {
+		if err := os.Rename(r.Dst, r.Src); err != nil {
+			return relink(err)
+		}
+	} else {
+		fmt.Println("copying back (Ctrl+C cancels)")
+		if err := copyVerified(ctx, r.Dst, r.Src); err != nil {
+			return relink(err)
+		}
+		if err := os.RemoveAll(r.Dst); err != nil {
+			fmt.Printf("warning: %s was not fully removed: %v\n", r.Dst, err)
+		}
+	}
+	for _, w := range regRestore(r) {
+		fmt.Println("warning: could not restore registry (run as admin):", w)
+	}
+	r.set(stUndone)
+	fmt.Printf("undone. %s is a normal folder again\n", r.Src)
+	return nil
+}
