@@ -1,0 +1,21 @@
+# Build output
+*.exe
+*.test
+*.out
+cleanvibe.test.exe
+
+# Test and coverage output
+*.log
+coverage.*
+*.cover
+
+# Local files
+.env
+*.local.*
+.claude/settings.local.json
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

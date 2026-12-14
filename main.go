@@ -1,0 +1,69 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+type target struct {
+	Path, Kind string // Kind: "known" | "detected"
+	Size       int64
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+	}
+	var err error
+	switch os.Args[1] {
+	case "scan":
+		err = scanCmd(os.Args[2:])
+	case "clean":
+		err = cleanCmd(os.Args[2:])
+	case "apps":
+		err = apps()
+	case "orphans":
+		err = orphans()
+	case "move":
+		if len(os.Args) != 4 {
+			usage()
+		}
+		err = move(os.Args[2], os.Args[3])
+	case "undo":
+		err = undo(os.Args[2:])
+	default:
+		usage()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Println(`CleanVibe
+  cleanvibe scan [--json]         list cleanable folders with sizes
+  cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle]
+                                  dry run unless --yes; --all also runs not-safe rules and "detected" folders;
+                                  --recycle sends detected folders to the Recycle Bin
+                                  keep list: %APPDATA%\CleanVibe\keep.txt, extra rules: %APPDATA%\CleanVibe\rules.json
+  cleanvibe apps [--details] [--snapshot <file>]
+                                  list installed apps living on C: (registry, folders, Steam);
+                                  --details shows services, shortcuts, App Paths; --snapshot saves the list
+  cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>]
+                                  report AppData folders with no installed app; deletes nothing
+  cleanvibe move <appdir> <newdir>  move app, leave a junction at the old path
+  cleanvibe undo [<appdir>]       undo a move; no argument: repair unfinished moves and list moves`)
+	os.Exit(2)
+}
+
+func has(f string) bool {
+	for _, a := range os.Args[2:] {
+		if a == f {
+			return true
+		}
+	}
+	return false
+}
