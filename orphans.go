@@ -1,0 +1,307 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// orphanRec is one scored reason. A folder's score is the sum of its records.
+type orphanRec struct {
+	Pts int
+	Why string
+}
+
+// folderFacts are the cheap facts read from one folder.
+type folderFacts struct {
+	Size      int64
+	Newest    time.Time
+	HasExe    bool // .exe or .dll inside
+	HasData   bool // .db / .sqlite inside
+	OnlyCache bool // every top-level entry is cache, log or temp like
+}
+
+const (
+	lvBad = iota
+	lvWeak
+	lvGood
+	lvStrong
+)
+
+var levelNames = []string{"bad", "weak", "good", "strong"}
+
+func levelOf(sum int) int {
+	switch {
+	case sum < 0:
+		return lvBad
+	case sum <= 1:
+		return lvWeak
+	case sum <= 4:
+		return lvGood
+	}
+	return lvStrong
+}
+
+func sumRecs(r []orphanRec) (n int) {
+	for _, x := range r {
+		n += x.Pts
+	}
+	return
+}
+
+var genericNames = map[string]bool{"data": true, "config": true, "settings": true, "users": true, "install": true}
+
+// scoreCtx holds what is known once for all folders.
+type scoreCtx struct {
+	ix     *ownerIndex
+	apps   []appInfo   // installed apps (folders, for the "still used" test)
+	gone   []snapEntry // apps in a snapshot that are no longer installed
+	now    time.Time
+	vendor map[string]bool // normalised publisher names
+	appTok map[string]bool // normalised app names and exe names
+}
+
+func newScoreCtx(list []appInfo, gone []snapEntry, now time.Time) *scoreCtx {
+	c := &scoreCtx{ix: newOwnerIndex(list), apps: list, gone: gone, now: now, vendor: map[string]bool{}, appTok: map[string]bool{}}
+	for _, a := range list {
+		c.appTok[normName(a.Name)] = true
+		for _, e := range a.Exes {
+			c.appTok[normName(strings.TrimSuffix(e, filepath.Ext(e)))] = true
+		}
+		if t := normName(a.Publisher); len(t) >= 3 {
+			c.vendor[t] = true
+		}
+	}
+	return c
+}
+
+// scoreFolder returns the records for a folder, or drop=true when it must never be listed.
+func (c *scoreCtx) scoreFolder(path string, roaming bool, f folderFacts) (recs []orphanRec, drop bool) {
+	name := filepath.Base(path)
+	tok := normName(name)
+	if tok == "" || notOwned[tok] {
+		return nil, true // deny list: system folders
+	}
+	app, exact, owned := c.ix.match(name)
+	if owned && exact {
+		return nil, true // an installed app owns it: not an orphan
+	}
+	if owned {
+		recs = append(recs, orphanRec{-5, "similar to installed app " + app})
+	} else {
+		recs = append(recs, orphanRec{1, "no installed app matches"})
+	}
+	for _, a := range c.apps {
+		if underOrEq(a.Dir, path) {
+			recs = append(recs, orphanRec{-7, "still used by " + a.Name})
+			break
+		}
+	}
+	for _, g := range c.gone {
+		if gt := normName(g.Name); gt != "" && len(gt) >= 3 && gt == tok {
+			recs = append(recs, orphanRec{4, "belonged to " + g.Name + " (uninstalled)"})
+			break
+		}
+	}
+	if !f.Newest.IsZero() && c.now.Sub(f.Newest) > 90*24*time.Hour {
+		recs = append(recs, orphanRec{2, "untouched 90 days"})
+	}
+	if f.OnlyCache {
+		recs = append(recs, orphanRec{2, "only cache, log or temp folders"})
+	}
+	if f.HasExe {
+		recs = append(recs, orphanRec{-3, "contains exe or dll"})
+	}
+	if f.HasData && f.Size > 50<<20 {
+		recs = append(recs, orphanRec{-3, "may hold user data (database, over 50 MB)"})
+	}
+	if roaming {
+		recs = append(recs, orphanRec{-1, "Roaming (settings live here)"})
+	}
+	if genericNames[tok] {
+		recs = append(recs, orphanRec{-3, "generic name"})
+	}
+	return recs, false
+}
+
+var walkCap = 20000 // var so a test can lower it
+
+// gatherFacts walks a folder once, with a file count cap.
+func gatherFacts(p string) (f folderFacts) {
+	n := 0
+	filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if n++; n > walkCap {
+			return filepath.SkipAll
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return filepath.SkipDir // junctions and links: never follow
+		}
+		if info, e := d.Info(); e == nil {
+			if info.ModTime().After(f.Newest) {
+				f.Newest = info.ModTime()
+			}
+			if !d.IsDir() {
+				f.Size += info.Size()
+			}
+		}
+		if !d.IsDir() {
+			switch strings.ToLower(filepath.Ext(q)) {
+			case ".exe", ".dll":
+				f.HasExe = true
+			case ".db", ".sqlite", ".sqlite3":
+				f.HasData = true
+			}
+		}
+		return nil
+	})
+	ents, _ := os.ReadDir(p)
+	f.OnlyCache = len(ents) > 0
+	for _, e := range ents {
+		l := strings.ToLower(e.Name())
+		if !(strings.Contains(l, "cache") || strings.Contains(l, "log") || strings.Contains(l, "temp") || strings.Contains(l, "tmp") || strings.Contains(l, "crash")) {
+			f.OnlyCache = false
+		}
+	}
+	return
+}
+
+type orphan struct {
+	Path  string
+	Recs  []orphanRec
+	Level int
+	Size  int64
+}
+
+// candidates lists the folders to judge under a root. A vendor folder (the publisher of an
+// installed app) is replaced by its children, so `Vendor\Product` is judged, not the vendor.
+func (c *scoreCtx) candidates(root string) (out []string) {
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		p := filepath.Join(root, e.Name())
+		// Deny-listed folders are skipped with all their children.
+		if t := normName(e.Name()); t == "" || notOwned[t] {
+			continue
+		}
+		if c.vendor[normName(e.Name())] && !c.appTok[normName(e.Name())] {
+			sub, _ := os.ReadDir(p)
+			for _, s := range sub {
+				if s.IsDir() {
+					out = append(out, filepath.Join(p, s.Name()))
+				}
+			}
+			continue
+		}
+		out = append(out, p)
+	}
+	return
+}
+
+// findOrphans scores every candidate under the roots and returns those at or above min.
+func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
+	for _, r := range []struct {
+		path string
+		roam bool
+	}{{local, false}, {roaming, true}} {
+		if r.path == "" {
+			continue
+		}
+		for _, p := range c.candidates(r.path) {
+			if _, deny := c.scoreFolder(p, r.roam, folderFacts{}); deny {
+				continue // cheap check first: skip the walk
+			}
+			f := gatherFacts(p)
+			recs, drop := c.scoreFolder(p, r.roam, f)
+			if drop {
+				continue
+			}
+			if lv := levelOf(sumRecs(recs)); lv >= min {
+				res = append(res, orphan{p, recs, lv, f.Size})
+			}
+		}
+	}
+	sort.SliceStable(res, func(i, j int) bool { return sumRecs(res[i].Recs) > sumRecs(res[j].Recs) })
+	return
+}
+
+const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>]  (report only, deletes nothing)"
+
+func parseOrphanArgs(args []string) (min int, snap string, err error) {
+	min = lvWeak
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--min", "--snapshot":
+			if i+1 >= len(args) {
+				return 0, "", fmt.Errorf("%s needs a value. %s", args[i], orphansUsage)
+			}
+			i++
+			if args[i-1] == "--snapshot" {
+				snap = args[i]
+				continue
+			}
+			min = -1
+			for n, l := range levelNames {
+				if l == args[i] {
+					min = n
+				}
+			}
+			if min < 0 {
+				return 0, "", fmt.Errorf("unknown level %q. %s", args[i], orphansUsage)
+			}
+		default:
+			return 0, "", fmt.Errorf("unknown argument %q. %s", args[i], orphansUsage)
+		}
+	}
+	return
+}
+
+// orphans prints AppData folders that have lost their app. It never changes anything.
+func orphans() error {
+	return orphansCmd(os.Args[2:], os.Stdout, os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA"))
+}
+
+func orphansCmd(args []string, w io.Writer, local, roaming string) error {
+	min, snap, err := parseOrphanArgs(args)
+	if err != nil {
+		return err
+	}
+	list := installedAppsFn()
+	var gone []snapEntry
+	if snap != "" {
+		old, err := loadSnapshot(snap)
+		if err != nil {
+			return err
+		}
+		gone = uninstalledSince(old, toSnap(list))
+	}
+	for i := range list {
+		list[i].Exes = exeNames(list[i].Dir)
+	}
+	c := newScoreCtx(list, gone, time.Now())
+	res := c.findOrphans(local, roaming, min)
+	for _, o := range res {
+		fmt.Fprintf(w, "%+3d %-6s %10s  %s\n", sumRecs(o.Recs), levelNames[o.Level], human(o.Size), o.Path)
+		var why []string
+		for _, r := range o.Recs {
+			why = append(why, fmt.Sprintf("%+d %s", r.Pts, r.Why))
+		}
+		fmt.Fprintf(w, "             %s\n", strings.Join(why, "; "))
+	}
+	fmt.Fprintf(w, "%d folders at level %s or higher. Nothing was changed.\n", len(res), levelNames[min])
+	return nil
+}
