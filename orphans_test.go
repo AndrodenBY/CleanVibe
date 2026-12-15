@@ -166,7 +166,7 @@ func TestScoreRules(t *testing.T) {
 		{"P10", `C:\U\Local\FooHome`, false, folderFacts{Newest: now}, -6, "still used by Foo"},
 		{"P11", `C:\U\Local\Vendorz`, false, folderFacts{Newest: now}, -6, "still used by Hosted"},
 		{"P16", `C:\U\Local\Prögramm Ünï 日本`, false, folderFacts{Newest: now.Add(-200 * 24 * time.Hour)}, 3, "untouched"},
-		{"all_bad", p, true, folderFacts{Newest: now, HasExe: true, HasData: true, Size: 99 << 20}, 1 - 1 - 3 - 3, ""},
+		{"all_bad", p, true, folderFacts{Newest: now, HasExe: true, HasData: true, Size: 99 << 20}, -6, ""},
 	}
 	for _, k := range cases {
 		t.Run(k.id, func(t *testing.T) {

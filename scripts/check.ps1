@@ -16,6 +16,13 @@ Step 'gofmt' {
     $bad = gofmt -l .
     if ($bad) { Write-Host "not formatted:`n$bad"; $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 }
 }
+# staticcheck and govulncheck live in .tools (not on the global PATH)
+$tools = Join-Path (Get-Location) '.tools'
+foreach ($t in @(@('staticcheck', 'honnef.co/go/tools/cmd/staticcheck@latest'), @('govulncheck', 'golang.org/x/vuln/cmd/govulncheck@latest'))) {
+    if (-not (Test-Path "$tools\$($t[0]).exe")) { $env:GOBIN = $tools; go install $t[1]; Remove-Item Env:GOBIN }
+}
+Step 'staticcheck' { & "$tools\staticcheck.exe" ./... }
+Step 'govulncheck' { & "$tools\govulncheck.exe" ./... }
 Step 'go test' { go test -count=1 ./... }
 if (-not $SkipRace) {
     # -race needs cgo and gcc on PATH

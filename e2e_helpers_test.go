@@ -137,7 +137,6 @@ type e2eEnv struct {
 	src    string // app folder
 	dst    string // target (does not exist yet)
 	regKey string // temp uninstall key, relative to HKCU
-	extra  []string
 }
 
 func newE2E(t *testing.T) *e2eEnv {

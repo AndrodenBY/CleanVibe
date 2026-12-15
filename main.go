@@ -7,11 +7,6 @@ import (
 	"os"
 )
 
-type target struct {
-	Path, Kind string // Kind: "known" | "detected"
-	Size       int64
-}
-
 func main() {
 	if len(os.Args) < 2 {
 		usage()
