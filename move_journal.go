@@ -109,10 +109,12 @@ func (r *record) save() error {
 // set changes the state and saves. A failed save is a warning, not an error:
 // the move itself must not stop half way.
 func (r *record) set(state string) {
+	crashAt("before-" + state) // test hook, see move_testhook.go
 	r.State = state
 	if err := r.save(); err != nil {
 		fmt.Println("warning: could not write journal:", err)
 	}
+	crashAt("after-" + state)
 }
 
 func newRecord(src, dst string, same bool) *record {
