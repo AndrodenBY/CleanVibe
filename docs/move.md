@@ -1,0 +1,94 @@
+# How `move` works
+
+```text
+cleanvibe move <appdir> <newdir>
+cleanvibe undo [<appdir>]
+```
+
+`move` moves an app folder to a new place and leaves a **junction** (a folder link) at the old path. Programs that use the old path still work.
+
+## Checks before anything changes
+
+1. Repair unfinished moves from earlier runs (see "Recovery").
+2. The source must be a plain folder. A junction, symlink or file is refused ("already moved?").
+3. The target must not exist.
+4. Path rules refuse: a drive root, `%WINDIR%`, `C:\Program Files\WindowsApps`, `Program Files`, `Program Files (x86)`, `ProgramData` or `C:\Users` themselves, a target inside the source, a source inside the target, a target that has no drive letter (for example a network path).
+5. The target drive must be a local fixed drive.
+6. No program may run from the source folder. CleanVibe checks running processes (exe and loaded modules) and running services whose `ImagePath` is inside it. It lists the blockers and stops.
+
+## Same drive
+
+The journal gets a record first. Then:
+
+1. Create the parent of the target.
+2. Rename the source to the target. No data is copied.
+3. Create a junction at the old path.
+4. Update the registry and finish.
+
+If the rename fails (a file is in use), the move is marked `rolledback`. If the junction fails, the folder is renamed back.
+
+## Different drive
+
+| Step | What happens | Journal state after |
+|---|---|---|
+| 1 | Check free space: size of the source plus 5 percent must fit on the target drive. | `copying` |
+| 2 | Copy with `robocopy /E /COPYALL /DCOPY:DAT /R:1 /W:1 /XJ /NP /NFL /NDL`. Without admin rights `/COPY:DATS` is used and a note is printed. A progress line prints about every few seconds. Ctrl+C cancels. | `copying` |
+| 2b | Verify: the sorted list of relative paths and file sizes of source and target must be equal. A source that contains a link is refused before the copy, because `/XJ` would skip it. On a mismatch the partial target is removed. | `copied` |
+| 3 | Rename the source to `<appdir>.cleanvibe-old`. This fails if any file inside is in use. Ctrl+C is ignored from here. | `renamed` |
+| 3b | Create a junction at the old path that points to the target. | `linked` |
+| 4 | Update the registry: for each uninstall entry whose `InstallLocation` is the old path, write the new path. The old value is saved in the journal. Then delete the `.cleanvibe-old` backup. | `done` |
+
+The backup of the original data stays until the last step. A failure before step 4 leaves the original folder in place or restores it.
+
+Robocopy exit codes 0 to 7 count as success. 8 or higher is a failure.
+
+## The journal
+
+File: `%LOCALAPPDATA%\cleanvibe\moves.json`. Each move is one record with source, target, backup path, state, process id, time and saved registry values. It is written to a temp file, flushed and renamed, so a crash does not leave a half file. If CleanVibe cannot write the journal before the move, the move does not start.
+
+States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`. The last three are final.
+
+## Failures and recovery
+
+| Event | Folders after the event | What to do |
+|---|---|---|
+| App or service is running | Nothing changed | Close the app, stop the service, run again. |
+| Not enough space | Nothing changed | Free space on the target drive or choose another drive. |
+| Source contains a junction or symlink | Nothing changed | Move the link target by hand, or remove the link. |
+| Robocopy fails, or verify finds a difference | Partial target removed, source untouched, state `rolledback` | Read the printed robocopy lines and retry. |
+| Ctrl+C during the copy | Target removed, source untouched | None. |
+| Rename fails ("app is in use") | Target removed, source untouched | Close the program that holds a file open and retry. |
+| Junction fails | Source renamed back, target removed | Check the rights on the parent folder and retry. |
+| Registry update fails | Move is complete, a warning prints | Run as admin and use `undo` then `move` again, or edit `InstallLocation` by hand. |
+| Backup not fully removed | Move is complete, a warning prints | Delete `<appdir>.cleanvibe-old` by hand. |
+| Crash or power loss | Depends on the state | Run `cleanvibe undo` with no argument (or any `move`). It repairs: state `linked` with a junction is finished. An earlier state is rolled back. If it cannot, it prints what to fix by hand. |
+| Undo: target missing, no junction, app running | Nothing changed | Fix the cause. `undo` refuses with a message. |
+
+## Undo
+
+`cleanvibe undo <appdir>` works for a `done` record. It:
+
+1. Checks that the old path is a junction, the target exists, nothing runs from the target and (different drive) the old drive has space.
+2. Removes the junction only (never the target).
+3. Same drive: renames the target back. Different drive: copies back with the same verified copy, then removes the target.
+4. Restores the registry values, but only where the value still equals the target path.
+
+If a step fails after the junction was removed, CleanVibe creates the junction again.
+
+## What can break after a successful move
+
+- **Services.** A service whose `ImagePath` points into the folder keeps the old path. The junction makes it work. If Windows starts the service before the drive is ready, it fails. `move` refuses while such a service runs. It does not edit service paths.
+- **Hard links.** Robocopy copies a hard link as a normal file. Links between files are lost. CleanVibe does not detect this.
+- **Alternate data streams.** Not copied.
+- **ACLs and owner.** DACL, attributes and times are copied. Owner and audit entries are copied only when you run as admin.
+- **Apps that check their own path.** Some apps read the real path (not the junction) and compare it with a stored value. Some licence checks and updaters do this. Use `undo` if the app complains.
+- **Other registry keys.** Only `InstallLocation` of uninstall entries is changed. Shortcuts, App Paths, file associations and `Run` keys keep the old path and rely on the junction.
+- **Drive removed or offline.** If the target drive is missing, the junction is broken and the app does not start.
+- **Installers and updaters.** An update can replace the junction with a real folder. Check the old path after a big update.
+- **Backups and antivirus.** Some tools follow the junction and count the data twice.
+
+## Do not
+
+- Do not move a folder while the app runs.
+- Do not delete the target folder. The old path depends on it.
+- Do not move system folders. CleanVibe refuses the obvious ones, not all.
