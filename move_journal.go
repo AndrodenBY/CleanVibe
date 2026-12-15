@@ -150,14 +150,20 @@ func rollback(r *record) error {
 	if (r.State == stRenamed || r.State == stLinked) && isEmptyDir(r.Src) && !isJunction(r.Src) {
 		os.Remove(r.Src) // empty dir left by a crash during junction creation
 	}
+	from := r.Old
+	if r.Same {
+		from = r.Dst
+	}
 	if isJunction(r.Src) {
-		return fmt.Errorf("%s is a junction, use: cleanvibe undo %s", r.Src, r.Src)
+		// A junction left by a crash. Remove the link only (never RemoveAll) and only when the data can be restored.
+		if from == "" || !exists(from) {
+			return fmt.Errorf("cannot restore %s: %s is missing", r.Src, from)
+		}
+		if err := os.Remove(r.Src); err != nil {
+			return fmt.Errorf("cannot remove junction %s: %w", r.Src, err)
+		}
 	}
 	if !exists(r.Src) {
-		from := r.Old
-		if r.Same {
-			from = r.Dst
-		}
 		if from == "" || !exists(from) {
 			return fmt.Errorf("cannot restore %s: %s is missing", r.Src, from)
 		}
@@ -185,7 +191,9 @@ func recoverMoves() error {
 			continue
 		}
 		fmt.Printf("recovering unfinished move %s (%s)\n", r.Src, r.State)
-		if r.State == stLinked && isJunction(r.Src) {
+		// The junction may exist before "linked" was saved (crash in between). Finish when it points at a
+		// complete target. The copy is verified from "renamed" on; a same-volume rename is whole at once.
+		if isJunction(r.Src) && junctionTo(r.Src, r.Dst) && (r.State == stLinked || r.State == stRenamed || (r.Same && r.State == stCopying)) {
 			finishMove(r)
 			continue
 		}

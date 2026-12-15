@@ -508,7 +508,7 @@ func TestT4_N12_RecoverImpossibleStaysOpen(t *testing.T) {
 	}
 }
 
-func TestT4_N13_RecoverJunctionInRenamedState(t *testing.T) {
+func TestT4_N13_RecoverJunctionInRenamedStateFinishes(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.Rename(src, src+".cleanvibe-old")
@@ -517,8 +517,8 @@ func TestT4_N13_RecoverJunctionInRenamedState(t *testing.T) {
 	t.Cleanup(func() { os.Remove(src) })
 	rec(src, dst, stRenamed, false).save()
 	captureOut(func() { recoverMoves() })
-	if !isJunction(src) || !intact(dst) || lastState(t) != stRenamed || !exists(src+".cleanvibe-old") {
-		t.Fatal("state changed")
+	if !isJunction(src) || !intact(dst) || lastState(t) != stDone || exists(src+".cleanvibe-old") { // CV-FIX-2: finished, not left open
+		t.Fatal("not finished")
 	}
 }
 

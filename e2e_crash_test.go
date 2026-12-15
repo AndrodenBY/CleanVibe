@@ -42,13 +42,8 @@ func TestE2ECrashRecovery(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("recovery failed (%d): %s", code, out)
 			}
-			// Known gap (see CV-E2E-4 and the hand-over note): a crash right before the "linked" state
-			// leaves a junction. Recovery refuses to touch it. Data is safe but the move is not finished.
-			gap := strings.HasSuffix(c.name, "before-linked")
+			// CV-FIX-2: a crash right before the "linked" state leaves a junction. Recovery finishes the move.
 			fail := t.Fatalf
-			if gap {
-				fail = func(f string, a ...any) { t.Logf("KNOWN GAP: "+f, a...) }
-			}
 			if exists(e.src + ".cleanvibe-old") {
 				fail("backup left behind")
 			}
