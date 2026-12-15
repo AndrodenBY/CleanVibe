@@ -1,0 +1,112 @@
+# Rules file
+
+Cleaning rules are a JSON array. The built-in list is `rules.json` in the repository. It is embedded in `cleanvibe.exe`. You can add your own rules in:
+
+```text
+%APPDATA%\CleanVibe\rules.json
+```
+
+## Rule fields
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | Unique name. A user rule with the id of a built-in rule **replaces** it. |
+| `name` | string | yes | Text shown in the output. |
+| `kind` | string | yes | `dir`, `glob` or `walk`. See below. |
+| `paths` | array of strings | yes | Places to clean. `%VAR%` and `*` / `?` work. |
+| `each` | array of strings | no | Sub folders added to every path. |
+| `safe` | bool | no | `true`: runs without `--all`. Default `false`. |
+| `admin` | bool | no | `true`: skipped unless the terminal is elevated. |
+| `exes` | array of strings | no | Program names. The rule is skipped while one of them runs. |
+| `min_age_hours` | number | no | Files modified more recently than this stay. |
+
+## Kinds
+
+| Kind | What is deleted |
+|---|---|
+| `dir` | The **content** of each folder. The folder itself stays. |
+| `glob` | Each match, with its content. Use it for files, for example `thumbcache_*.db`. |
+| `walk` | The files below each folder. All sub folders stay. |
+
+## Paths
+
+- `%NAME%` is replaced with the environment value. If the variable is not set, that path is skipped.
+- `*` and `?` match names. Example: `Profile *`.
+- Paths that do not exist are skipped.
+- With `each`, every path is combined with every sub folder. Example: paths `User Data\Default` and `User Data\Profile *` with each `Cache` and `GPUCache` gives four places.
+- A junction or symlink as the root of a `dir` or `walk` rule is never entered.
+
+## Examples
+
+A minimal rule. It is not `safe`, so it needs `--all`.
+
+```json rules
+[
+  {"id":"my-tool-cache","name":"My tool cache","kind":"dir","paths":["%LOCALAPPDATA%\\MyTool\\Cache"]}
+]
+```
+
+A safe rule with an age filter and a program check:
+
+```json rules
+[
+  {"id":"my-editor-cache","name":"My editor cache","kind":"dir","paths":["%APPDATA%\\MyEditor"],
+   "each":["Cache","Code Cache","GPUCache"],"safe":true,"min_age_hours":24,"exes":["myeditor.exe"]}
+]
+```
+
+Files by pattern:
+
+```json rules
+[
+  {"id":"my-dumps","name":"My app dumps","kind":"glob","paths":["%LOCALAPPDATA%\\MyApp\\*.dmp"],"safe":true}
+]
+```
+
+Replace a built-in rule. This one makes the Windows temp rule need an admin terminal and keep files for a day (same `id`):
+
+```json rules
+[
+  {"id":"temp-windows","name":"Windows Temp files","kind":"dir","paths":["%WINDIR%\\Temp"],"safe":true,"admin":true,"min_age_hours":24}
+]
+```
+
+## Writing a user rule
+
+1. Find the folder. Run `cleanvibe scan` and look at the `detected` lines. Those are folders that look like a cache.
+2. Create `%APPDATA%\CleanVibe\rules.json` with one of the examples above. Use `\\` for each backslash in JSON.
+3. Run `cleanvibe scan`. Your rule appears with its size.
+4. Run `cleanvibe clean --verbose`. If the rule is not `safe`, add `--all`. This is a dry run.
+5. Run with `--yes` only when the dry run shows what you expect.
+
+The deny list and the keep list apply to user rules too. A rule cannot delete a protected folder.
+
+## Errors
+
+The loader refuses the whole file for these faults:
+
+```json invalid
+[ {"id":"","name":"No id","kind":"dir","paths":["%TEMP%"]} ]
+```
+
+```json invalid
+[ {"id":"a","name":"A","kind":"dir","paths":["%TEMP%"]}, {"id":"a","name":"B","kind":"dir","paths":["%TEMP%"]} ]
+```
+
+```json invalid
+[ {"id":"a","name":"A","kind":"folder","paths":["%TEMP%"]} ]
+```
+
+```json invalid
+[ {"id":"a","name":"A","kind":"dir","paths":[]} ]
+```
+
+These are: no `id`, a duplicate `id`, an unknown `kind`, and no `paths` (a missing `name` fails the same way).
+
+A broken **user** file does not stop CleanVibe. It prints `warning: <file> ignored: <reason>` and uses the built-in rules only. Invalid JSON gives the same warning.
+
+## Limits
+
+- The loader ignores unknown fields. A typo such as `"safee":true` does nothing. The rule is then not safe.
+- `safe` is `false` when you omit it.
+- There is no way to remove a built-in rule. Replace it with a rule that has a path that does not exist.
