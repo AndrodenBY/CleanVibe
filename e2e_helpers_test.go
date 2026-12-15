@@ -48,13 +48,16 @@ func main() {
 `
 
 var (
-	e2eOnce    sync.Once
-	e2eBin     string
-	e2eBinErr  error
-	e2eAppOnce sync.Once
-	e2eApp     string
-	e2eAppErr  error
-	e2eToolDir string
+	e2eOnce      sync.Once
+	e2eBin       string
+	e2eBinErr    error
+	e2ePlainOnce sync.Once
+	e2ePlain     string
+	e2ePlainErr  error
+	e2eAppOnce   sync.Once
+	e2eApp       string
+	e2eAppErr    error
+	e2eToolDir   string
 )
 
 func e2eTool() string {
@@ -70,12 +73,12 @@ func e2eGoBuild(dir, out string, args ...string) ([]byte, error) {
 	return c.CombinedOutput()
 }
 
-// e2eBinary builds the real cleanvibe.exe once per test run.
+// e2eBinary builds the real cleanvibe.exe once per test run, with the test hooks (-tags crashtest).
 func e2eBinary(t *testing.T) string {
 	t.Helper()
 	e2eOnce.Do(func() {
 		e2eBin = filepath.Join(e2eTool(), "cleanvibe.exe")
-		if out, err := e2eGoBuild(".", e2eBin, "."); err != nil {
+		if out, err := e2eGoBuild(".", e2eBin, "-tags", "crashtest", "."); err != nil {
 			e2eBinErr = fmt.Errorf("%v: %s", err, out)
 		}
 	})
@@ -83,6 +86,21 @@ func e2eBinary(t *testing.T) string {
 		t.Fatal(e2eBinErr)
 	}
 	return e2eBin
+}
+
+// e2ePlainBinary builds cleanvibe.exe without tags, as released. It ignores the test hooks.
+func e2ePlainBinary(t *testing.T) string {
+	t.Helper()
+	e2ePlainOnce.Do(func() {
+		e2ePlain = filepath.Join(e2eTool(), "cleanvibe-plain.exe")
+		if out, err := e2eGoBuild(".", e2ePlain, "."); err != nil {
+			e2ePlainErr = fmt.Errorf("%v: %s", err, out)
+		}
+	})
+	if e2ePlainErr != nil {
+		t.Fatal(e2ePlainErr)
+	}
+	return e2ePlain
 }
 
 // e2eFakeExe compiles the tiny fake app once and returns the exe path.
@@ -174,7 +192,12 @@ func (e *e2eEnv) installLoc() string {
 // run runs cleanvibe.exe with extra env entries. It returns combined output and the exit code.
 func (e *e2eEnv) run(env []string, args ...string) (string, int) {
 	e.t.Helper()
-	c := exec.Command(e2eBinary(e.t), args...)
+	return e.runBin(e2eBinary(e.t), env, args...)
+}
+
+func (e *e2eEnv) runBin(bin string, env []string, args ...string) (string, int) {
+	e.t.Helper()
+	c := exec.Command(bin, args...)
 	c.Env = append(os.Environ(), "LOCALAPPDATA="+e.local)
 	c.Env = append(c.Env, env...)
 	out, err := c.CombinedOutput()

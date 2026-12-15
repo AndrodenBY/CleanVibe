@@ -11,6 +11,7 @@ function Step($name, [scriptblock]$body) {
 }
 
 Step 'go vet' { go vet ./... }
+Step 'go vet -tags crashtest' { go vet -tags crashtest ./... }
 Step 'gofmt' {
     $bad = gofmt -l .
     if ($bad) { Write-Host "not formatted:`n$bad"; $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 }

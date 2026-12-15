@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && crashtest
 
 package main
 
@@ -8,8 +8,8 @@ import (
 )
 
 // Test hooks for the end-to-end tests. They read three environment variables.
-// The cost is one os.Getenv per journal write and one per start. No hook does
-// anything when the variables are unset, so production behaviour does not change.
+// This file builds only with -tags crashtest. The release build uses
+// move_testhook_off.go and ignores these variables.
 //
 //	CLEANVIBE_CRASH_AT=before-<state>|after-<state>  exit with code 3 at that journal step
 //	CLEANVIBE_FORCE_COPY=1                           treat every target as another drive (copy path)
