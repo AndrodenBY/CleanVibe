@@ -21,8 +21,9 @@ type clItem struct {
 	Kind  string   `json:"kind"` // safe | unsafe | detected
 	Admin bool     `json:"admin,omitempty"`
 	Exes  []string `json:"exes,omitempty"`
+	Owner string   `json:"owner,omitempty"` // installed app that owns the folder (scan only)
 	Paths []string `json:"paths"`
-	Skip  string   `json:"skipped,omitempty"`
+	Skip string   `json:"skipped,omitempty"`
 	clStats
 
 	mode   string
@@ -338,7 +339,11 @@ func clRenderScan(w io.Writer, items []*clItem, env clEnv) {
 		if it.Skip != "" {
 			note += "  (" + it.Skip + ")"
 		}
-		fmt.Fprintf(w, "%10s  %6d files  %-8s  %s%s\n", human(it.Size), it.Files, it.Kind, it.Name, note)
+		owner := it.Owner
+		if owner == "" {
+			owner = "-"
+		}
+		fmt.Fprintf(w, "%10s  %6d files  %-8s  %s%s  owner: %s\n", human(it.Size), it.Files, it.Kind, it.Name, note, owner)
 	}
 }
 
@@ -363,6 +368,7 @@ func scanCmd(args []string) error {
 func clScanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 	items := clScanItems(rules, true, env.Keep)
 	clPlan(items, env)
+	clSetOwners(items)
 	if items == nil {
 		items = []*clItem{}
 	}
