@@ -31,6 +31,8 @@ func main() {
 			usage()
 		}
 		err = move(os.Args[2], os.Args[3])
+	case "version", "--version":
+		err = versionCmd(os.Args[2:])
 	case "undo":
 		err = undo(os.Args[2:])
 	default:
