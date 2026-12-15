@@ -25,6 +25,9 @@ func cliBin(t *testing.T) string {
 	if p := os.Getenv("CV_TEST_BIN"); p != "" {
 		return p
 	}
+	if testing.Short() {
+		t.Skip("builds and runs the binary, skipped with -short")
+	}
 	binOnce.Do(func() {
 		dir, err := os.MkdirTemp("", "cvbin")
 		if err != nil {

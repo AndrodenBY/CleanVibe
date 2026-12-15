@@ -141,6 +141,9 @@ type e2eEnv struct {
 
 func newE2E(t *testing.T) *e2eEnv {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("child-process e2e test, skipped with -short")
+	}
 	root := t.TempDir()
 	e := &e2eEnv{t: t, local: filepath.Join(root, "local"), src: filepath.Join(root, "apps", "FakeApp"),
 		dst: filepath.Join(root, "moved", "FakeApp")}

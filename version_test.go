@@ -11,6 +11,9 @@ import (
 
 func buildVersioned(t *testing.T, ldflags string) string {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("builds the binary, skipped with -short")
+	}
 	exe := filepath.Join(t.TempDir(), "cv.exe")
 	args := []string{"build", "-o", exe}
 	if ldflags != "" {
