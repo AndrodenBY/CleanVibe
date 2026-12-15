@@ -1,0 +1,115 @@
+//go:build windows
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func FuzzRulesLoadMerge(f *testing.F) {
+	for _, s := range []string{
+		`[]`, `null`, `[{"id":"a","name":"A","kind":"dir","paths":["%TEMP%"],"safe":true}]`,
+		`[{"id":"a","name":"A","kind":"x","paths":["p"]}]`, `[{"id":"a"},{"id":"a"}]`, `{`, ``, `[1]`,
+	} {
+		f.Add([]byte(s), []byte(s))
+	}
+	f.Fuzz(func(t *testing.T, a, b []byte) {
+		base, _ := clParseRules(a)
+		user, _ := clParseRules(b)
+		n := len(base)
+		m := clMerge(base, user)
+		if len(m) < n {
+			t.Fatalf("merge lost rules: %d < %d", len(m), n)
+		}
+		for _, r := range m {
+			_ = r.units()
+		}
+	})
+}
+
+func FuzzExpand(f *testing.F) {
+	for _, s := range []string{"", "%", "%%", "%TEMP%", `%TEMP%\x`, "%NOPE%", "a%b", "%TEMP%%TEMP%", "%\x00%"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		out, ok := clExpand(s)
+		if !ok && out != "" {
+			t.Fatalf("not ok but output %q", out)
+		}
+		if !strings.Contains(s, "%") && (!ok || out != s) {
+			t.Fatalf("no variable: %q -> %q,%v", s, out, ok)
+		}
+	})
+}
+
+// mangle gives equal spellings of the same path: \\?\ prefix, case, trailing slashes, doubled slashes, forward slashes.
+func mangle(p string, mode uint8) string {
+	switch mode % 6 {
+	case 1:
+		return `\\?\` + p
+	case 2:
+		return strings.ToUpper(p)
+	case 3:
+		return strings.ToLower(p) + `\\`
+	case 4:
+		return strings.ReplaceAll(p, `\`, `/`)
+	case 5:
+		return strings.ReplaceAll(p, `\`, `\\`)
+	}
+	return p
+}
+
+// FuzzDenyList: a path inside a denied tree, or an exact protected folder, is never allowed.
+func FuzzDenyList(f *testing.F) {
+	for i := uint8(0); i < 6; i++ {
+		f.Add("x", i, uint8(0))
+		f.Add(`a\b\c`, i, uint8(1))
+		f.Add(`system32`, i, uint8(2))
+	}
+	f.Add("..", uint8(0), uint8(0))
+	f.Add("a~1", uint8(1), uint8(0))
+	f.Fuzz(func(t *testing.T, suffix string, mode, which uint8) {
+		deny := func(p string) bool { return clDenied(p) }
+		_ = deny(suffix) // no panic on anything
+		_ = clNorm(suffix)
+		if strings.ContainsAny(suffix, "..:*?\"<>|\x00/~") || strings.HasPrefix(suffix, " ") {
+			return // could leave the tree or change the meaning of the path
+		}
+		for _, p := range strings.Split(suffix, `\`) {
+			if p == "" || strings.HasSuffix(p, " ") {
+				return
+			}
+		}
+		roots := []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("WINDIR"),
+			os.Getenv("USERPROFILE"), filepath.Dir(os.Getenv("LOCALAPPDATA")), os.Getenv("SystemDrive") + `\`}
+		root := roots[int(which)%len(roots)]
+		if root == "" || root == `\` {
+			t.Skip()
+		}
+		exact := int(which)%len(roots) >= 3 // these are denied as exact folders only, not as trees
+		p := mangle(root, mode)
+		if !exact || suffix == "" {
+			if !deny(p) {
+				t.Fatalf("root %q (mode %d) allowed", root, mode)
+			}
+		}
+		if exact || suffix == "" {
+			return
+		}
+		inside := mangle(root+`\`+suffix, mode)
+		if int(which)%len(roots) == 2 { // WINDIR keeps an allow list of first folders
+			first := strings.ToLower(strings.SplitN(suffix, `\`, 2)[0])
+			for _, a := range clWinAllow {
+				if first == strings.ToLower(a) {
+					return
+				}
+			}
+		}
+		if !deny(inside) {
+			t.Fatalf("inside %q allowed", inside)
+		}
+	})
+}
