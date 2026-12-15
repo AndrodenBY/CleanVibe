@@ -97,7 +97,7 @@ func TestCleanT5_Flags(t *testing.T) {
 	}{
 		{"", clFlagSet{}}, {"--yes", clFlagSet{yes: true}}, {"--all", clFlagSet{all: true}}, {"--json", clFlagSet{json: true}},
 		{"--verbose", clFlagSet{verbose: true}}, {"--recycle", clFlagSet{recycle: true}},
-		{"--yes --all --json --verbose --recycle", clFlagSet{true, true, true, true, true}}, {"--yes --yes", clFlagSet{yes: true}},
+		{"--yes --all --json --verbose --recycle", clFlagSet{yes: true, all: true, json: true, verbose: true, recycle: true}}, {"--yes --yes", clFlagSet{yes: true}},
 	} {
 		c := c
 		pos(t, fmt.Sprintf("flags %q => parsed", c.args), func(t *testing.T) {

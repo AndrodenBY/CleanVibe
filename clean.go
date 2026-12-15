@@ -23,11 +23,12 @@ type clItem struct {
 	Exes  []string `json:"exes,omitempty"`
 	Owner string   `json:"owner,omitempty"` // installed app that owns the folder (scan only)
 	Paths []string `json:"paths"`
-	Skip string   `json:"skipped,omitempty"`
+	Skip  string   `json:"skipped,omitempty"`
 	clStats
 
-	mode   string
-	minAge time.Duration
+	mode              string
+	reclaim, onReboot bool // locked files: truncate now, delete on reboot
+	minAge            time.Duration
 }
 
 // clEnv holds the machine facts a run needs. Tests replace it.
@@ -64,7 +65,7 @@ func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
 }
 
 func (it *clItem) opts(dry bool, keep []string) *clOpts {
-	o := &clOpts{Dry: dry, Keep: keep, FilesOnly: it.mode == "walk"}
+	o := &clOpts{Dry: dry, Keep: keep, FilesOnly: it.mode == "walk", Reclaim: it.reclaim, OnReboot: it.onReboot}
 	if it.minAge > 0 {
 		o.Cutoff = time.Now().Add(-it.minAge)
 	}
@@ -170,16 +171,18 @@ type clReport struct {
 	DryRun bool      `json:"dry_run"`
 	Items  []*clItem `json:"items"`
 	Totals struct {
-		Bytes   int64 `json:"bytes"`
-		Files   int   `json:"files"`
-		Locked  int   `json:"locked"`
-		Errors  int   `json:"errors"`
-		Skipped int   `json:"skipped"`
+		Bytes     int64 `json:"bytes"`
+		Files     int   `json:"files"`
+		Locked    int   `json:"locked"`
+		Errors    int   `json:"errors"`
+		Skipped   int   `json:"skipped"`
+		Reclaimed int   `json:"reclaimed,omitempty"`
+		Queued    int   `json:"queued,omitempty"`
 	} `json:"totals"`
 	NotIncluded int `json:"not_included,omitempty"`
 }
 
-type clFlagSet struct{ yes, all, json, verbose, recycle bool }
+type clFlagSet struct{ yes, all, json, verbose, recycle, reclaim, onReboot bool }
 
 func clFlags(args []string) (f clFlagSet, err error) {
 	for _, a := range args {
@@ -194,6 +197,10 @@ func clFlags(args []string) (f clFlagSet, err error) {
 			f.verbose = true
 		case "--recycle":
 			f.recycle = true
+		case "--reclaim":
+			f.reclaim = true
+		case "--on-reboot":
+			f.onReboot = true
 		default:
 			err = fmt.Errorf("unknown flag %q", a)
 		}
@@ -211,6 +218,7 @@ func clExecute(items []*clItem, f clFlagSet, env clEnv) clReport {
 	rep := clReport{DryRun: !f.yes, Items: []*clItem{}}
 	for _, it := range items {
 		if it.Skip == "" && f.yes {
+			it.reclaim, it.onReboot = f.reclaim, f.onReboot && env.Elevated
 			it.clStats = it.run(false, f.recycle && it.Kind == "detected", env.Keep)
 		}
 		if it.Skip != "" {
@@ -275,7 +283,7 @@ func clNotes(it *clItem) string {
 	for _, x := range []struct {
 		c int
 		s string
-	}{{it.Locked, "locked"}, {it.Errors, "errors"}, {it.Recent, "recent kept"}, {it.Kept, "whitelisted"}, {it.Denied, "denied"}, {it.Links, "links"}} {
+	}{{it.Locked, "locked"}, {it.Reclaimed, "reclaimed"}, {it.Queued, "queued for reboot"}, {it.Errors, "errors"}, {it.Recent, "recent kept"}, {it.Kept, "whitelisted"}, {it.Denied, "denied"}, {it.Links, "links"}} {
 		if x.c > 0 {
 			n = append(n, fmt.Sprintf("%d %s", x.c, x.s))
 		}
@@ -319,6 +327,7 @@ func clCleanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 	}
 	items := clScanItems(use, f.all, env.Keep)
 	clPlan(items, env)
+	clWarnReboot(w, f, env)
 	rep := clExecute(items, f, env)
 	if !f.all {
 		rep.NotIncluded = notIncl
@@ -349,7 +358,7 @@ func clRenderScan(w io.Writer, items []*clItem, env clEnv) {
 
 func scanCmd(args []string) error {
 	f, err := clFlags(args)
-	if err != nil || f.yes || f.all || f.verbose || f.recycle {
+	if err != nil || f.yes || f.all || f.verbose || f.recycle || f.reclaim || f.onReboot {
 		if err == nil {
 			err = fmt.Errorf("scan accepts only --json")
 		}

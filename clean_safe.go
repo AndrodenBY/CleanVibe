@@ -22,6 +22,8 @@ type clOpts struct {
 	Cutoff    time.Time // files modified after this stay; zero = no filter
 	Keep      []string  // whitelist: a path keeps itself and everything below
 	FilesOnly bool      // walk mode: delete files, keep folders
+	Reclaim   bool      // locked file: truncate to zero bytes
+	OnReboot  bool      // locked file: queue deletion at restart
 	Recycle   bool      // send files to the Recycle Bin instead of deleting
 	batch     []clBatched
 }
@@ -32,21 +34,25 @@ type clBatched struct {
 }
 
 type clStats struct {
-	Size   int64    `json:"bytes"`
-	Files  int      `json:"files"`
-	Locked int      `json:"locked"`
-	Errors int      `json:"errors"`
-	Recent int      `json:"recent"`
-	Kept   int      `json:"kept"`
-	Denied int      `json:"denied"`
-	Links  int      `json:"links"`
-	Msgs   []string `json:"messages,omitempty"`
+	Size      int64    `json:"bytes"`
+	Files     int      `json:"files"`
+	Locked    int      `json:"locked"`
+	Reclaimed int      `json:"reclaimed,omitempty"`
+	Queued    int      `json:"queued,omitempty"`
+	Errors    int      `json:"errors"`
+	Recent    int      `json:"recent"`
+	Kept      int      `json:"kept"`
+	Denied    int      `json:"denied"`
+	Links     int      `json:"links"`
+	Msgs      []string `json:"messages,omitempty"`
 }
 
 func (a *clStats) add(b clStats) {
 	a.Size += b.Size
 	a.Files += b.Files
 	a.Locked += b.Locked
+	a.Reclaimed += b.Reclaimed
+	a.Queued += b.Queued
 	a.Errors += b.Errors
 	a.Recent += b.Recent
 	a.Kept += b.Kept
@@ -154,7 +160,11 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 			return
 		default:
 			if err := clRemove(p); err != nil {
-				st.fail(p, err)
+				if clLockedErr(err) && (o.Reclaim || o.OnReboot) {
+					o.locked(p, fi, st)
+				} else {
+					st.fail(p, err)
+				}
 				return
 			}
 		}
