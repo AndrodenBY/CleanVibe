@@ -6,7 +6,7 @@ cleanvibe.test.exe
 
 # Test and coverage output
 *.log
-coverage.*
+/coverage.*
 *.cover
 
 # Local files
@@ -19,3 +19,6 @@ coverage.*
 .idea/
 Thumbs.db
 .DS_Store
+
+# Release output
+dist/
