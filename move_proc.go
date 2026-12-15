@@ -86,10 +86,10 @@ func servicesUnder(dir string) (out []string) {
 	if err != nil {
 		return
 	}
-	names, _ := root.ReadSubKeyNames(-1)
-	root.Close()
+	names, _ := root.ReadSubKeyNames(-1) // ignored: read-only scan
+	root.Close()                         // ignored: closing a read-only registry key
 	var scm windows.Handle
-	scm, _ = windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	scm, _ = windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT) // ignored: nil scm means services are not checked
 	if scm != 0 {
 		defer windows.CloseServiceHandle(scm)
 	}
@@ -98,8 +98,8 @@ func servicesUnder(dir string) (out []string) {
 		if err != nil {
 			continue
 		}
-		img, _, _ := k.GetStringValue("ImagePath")
-		k.Close()
+		img, _, _ := k.GetStringValue("ImagePath") // ignored: missing value gives ""
+		k.Close()                                  // ignored: closing a read-only registry key
 		if img == "" || !underOrEq(imagePathExe(img), dir) {
 			continue
 		}
@@ -115,7 +115,7 @@ func serviceRunning(scm windows.Handle, name string) bool {
 	if scm == 0 {
 		return true
 	}
-	p, _ := windows.UTF16PtrFromString(name)
+	p, _ := windows.UTF16PtrFromString(name) // ignored: name has no NUL, so this cannot fail
 	h, err := windows.OpenService(scm, p, windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return true

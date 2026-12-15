@@ -124,7 +124,7 @@ func (r clRule) units() []string {
 			full := filepath.Join(base, s)
 			matches := []string{full}
 			if strings.ContainsAny(full, "*?") {
-				matches, _ = filepath.Glob(full)
+				matches, _ = filepath.Glob(full) // ignored: only a bad pattern errors, such a rule matches nothing
 			}
 			for _, m := range matches {
 				k := strings.ToLower(m)

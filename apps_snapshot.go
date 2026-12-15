@@ -31,7 +31,7 @@ func writeSnapshot(path string, list []appInfo) error {
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
+		os.Remove(tmp) // ignored: best-effort cleanup of the temp file, the rename error is returned
 		return err
 	}
 	return nil

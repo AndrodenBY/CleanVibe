@@ -22,7 +22,7 @@ var skipNames = map[string]bool{
 // countExes counts .exe files in dir and in its bin-like sub-folders.
 func countExes(dir string) (n int) {
 	count := func(d string) {
-		ents, _ := os.ReadDir(d)
+		ents, _ := os.ReadDir(d) // ignored: unreadable folder is skipped
 		for _, e := range ents {
 			if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".exe") {
 				n++

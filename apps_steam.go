@@ -86,13 +86,13 @@ func vdfTokens(s string) (out []string) {
 }
 
 func (v vdf) str(k string) string {
-	s, _ := v[k].(string)
+	s, _ := v[k].(string) // ignored: missing or wrong type gives ""
 	return strings.TrimSuffix(s, "\x00")
 }
 
 // steamLibraries returns library folders from the text of libraryfolders.vdf.
 func steamLibraries(text string) (libs []string) {
-	root, _ := parseVDF(text)["libraryfolders"].(vdf)
+	root, _ := parseVDF(text)["libraryfolders"].(vdf) // ignored: bad file gives nil map, loop is empty
 	for k, v := range root {
 		switch x := v.(type) {
 		case vdf: // new format: "0" { "path" "D:\\Games" ... }
@@ -110,12 +110,12 @@ func steamLibraries(text string) (libs []string) {
 
 // steamGame parses one appmanifest_*.acf.
 func steamGame(text, library string) (a appInfo, ok bool) {
-	st, _ := parseVDF(text)["appstate"].(vdf)
+	st, _ := parseVDF(text)["appstate"].(vdf) // ignored: bad file gives nil map, caller checks fields
 	name, dir := st.str("name"), st.str("installdir")
 	if name == "" || dir == "" || strings.ContainsAny(dir, `\/`) || dir == ".." {
 		return a, false
 	}
-	size, _ := strconv.ParseInt(st.str("sizeondisk"), 10, 64)
+	size, _ := strconv.ParseInt(st.str("sizeondisk"), 10, 64) // ignored: bad number gives 0, size is only shown
 	return appInfo{Name: name, Dir: filepath.Join(library, "steamapps", "common", dir), Source: "steam", Size: size}, true
 }
 
@@ -131,7 +131,7 @@ func steamGames(steamPath string, sc scope) (res []appInfo) {
 			continue
 		}
 		seen[strings.ToLower(l)] = true
-		files, _ := filepath.Glob(filepath.Join(l, "steamapps", "appmanifest_*.acf"))
+		files, _ := filepath.Glob(filepath.Join(l, "steamapps", "appmanifest_*.acf")) // ignored: only a bad pattern errors, the pattern is fixed
 		for _, f := range files {
 			b, err := os.ReadFile(f)
 			if err != nil {
@@ -151,6 +151,6 @@ func steamRoot() string {
 		return ""
 	}
 	defer k.Close()
-	p, _, _ := k.GetStringValue("SteamPath")
+	p, _, _ := k.GetStringValue("SteamPath") // ignored: missing value gives "", handled below
 	return filepath.FromSlash(p)
 }

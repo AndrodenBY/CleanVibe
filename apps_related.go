@@ -96,18 +96,18 @@ func collectRelated() (recs []relRec) {
 	for _, root := range []registry.Key{registry.LOCAL_MACHINE, registry.CURRENT_USER} {
 		for _, base := range []string{`SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths`, `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths`} {
 			eachSub(root, base, func(name string, k registry.Key) {
-				def, _, _ := k.GetStringValue("")
+				def, _, _ := k.GetStringValue("") // ignored: missing value gives "", checked below
 				if p := cmdPath(expandEnvPct(def)); p != "" {
 					recs = append(recs, relRec{"app-path", name, p})
 				}
-				if p, _, _ := k.GetStringValue("Path"); p != "" {
+				if p, _, _ := k.GetStringValue("Path"); p != "" { // ignored: missing value gives ""
 					recs = append(recs, relRec{"app-path", name + " (Path)", strings.Split(expandEnvPct(p), ";")[0]})
 				}
 			})
 		}
 	}
 	eachSub(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services`, func(name string, k registry.Key) {
-		if img, _, _ := k.GetStringValue("ImagePath"); img != "" {
+		if img, _, _ := k.GetStringValue("ImagePath"); img != "" { // ignored: missing value gives ""
 			recs = append(recs, relRec{"service", name, cmdPath(expandEnvPct(img))})
 		}
 	})
@@ -134,12 +134,12 @@ func eachSub(root registry.Key, path string, fn func(name string, k registry.Key
 	if err != nil {
 		return
 	}
-	subs, _ := parent.ReadSubKeyNames(-1)
-	parent.Close()
+	subs, _ := parent.ReadSubKeyNames(-1) // ignored: read-only scan, no names means no results
+	parent.Close()                        // ignored: closing a read-only registry key
 	for _, s := range subs {
 		if k, err := registry.OpenKey(root, path+`\`+s, registry.QUERY_VALUE); err == nil {
 			fn(s, k)
-			k.Close()
+			k.Close() // ignored: closing a read-only registry key
 		}
 	}
 }

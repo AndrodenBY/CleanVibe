@@ -75,7 +75,7 @@ func preflight(src, dst string) error {
 	if err := pathRules(src, dst); err != nil {
 		return err
 	}
-	p, _ := windows.UTF16PtrFromString(filepath.VolumeName(dst) + `\`)
+	p, _ := windows.UTF16PtrFromString(filepath.VolumeName(dst) + `\`) // ignored: path has no NUL, so this cannot fail
 	if driveType(p) != windows.DRIVE_FIXED {
 		return fmt.Errorf("target drive %s is not a local fixed drive", filepath.VolumeName(dst))
 	}
@@ -121,14 +121,15 @@ func moveCtx(ctx context.Context, src, dst string) error {
 	rec.set(stCopied)
 	fmt.Println("[3/4] switching folders (Ctrl+C ignored from here)")
 	if err := os.Rename(src, rec.Old); err != nil { // fails if any file inside is in use
-		os.RemoveAll(dst)
+		os.RemoveAll(dst) // ignored: best-effort removal of our own copy, src is untouched
 		rec.set(stRolledBack)
 		return fmt.Errorf("app is in use, close it and retry: %w", err)
 	}
 	rec.set(stRenamed)
 	if err := mkJunction(src, dst); err != nil {
-		os.Rename(rec.Old, src)
-		os.RemoveAll(dst)
+		if rerr := rollback(rec); rerr != nil { // restores the old folder first, removes the copy only after that
+			return fmt.Errorf("junction failed: %v; rollback failed, nothing was deleted (data is in %s and %s): %w", err, rec.Old, dst, rerr)
+		}
 		rec.set(stRolledBack)
 		return fmt.Errorf("junction failed: %w", err)
 	}
@@ -150,7 +151,9 @@ func moveSame(rec *record) error {
 		return fmt.Errorf("app is in use, close it and retry: %w", err)
 	}
 	if err := mkJunction(rec.Src, rec.Dst); err != nil {
-		os.Rename(rec.Dst, rec.Src)
+		if rerr := rollback(rec); rerr != nil {
+			return fmt.Errorf("junction failed: %v; rollback failed, nothing was deleted (data is in %s): %w", err, rec.Dst, rerr)
+		}
 		rec.set(stRolledBack)
 		return fmt.Errorf("junction failed: %w", err)
 	}

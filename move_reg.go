@@ -35,15 +35,15 @@ func findInstallLocations(dir string) (out []regChange) {
 		if err != nil {
 			continue
 		}
-		subs, _ := parent.ReadSubKeyNames(-1)
-		parent.Close()
+		subs, _ := parent.ReadSubKeyNames(-1) // ignored: no names means nothing to rewrite
+		parent.Close()                        // ignored: closing a read-only registry key
 		for _, s := range subs {
 			k, err := registry.OpenKey(u.Root, u.Path+`\`+s, registry.QUERY_VALUE)
 			if err != nil {
 				continue
 			}
-			loc, _, _ := k.GetStringValue("InstallLocation")
-			k.Close()
+			loc, _, _ := k.GetStringValue("InstallLocation") // ignored: missing value gives "", entry is skipped
+			k.Close()                                        // ignored: closing a read-only registry key
 			if strings.EqualFold(strings.TrimRight(loc, `\/`), dir) {
 				out = append(out, regChange{u.Hive, u.Path + `\` + s, loc})
 			}
@@ -68,8 +68,8 @@ func regRestore(r *record) (warn []error) {
 		if err != nil {
 			continue
 		}
-		cur, _, _ := k.GetStringValue("InstallLocation")
-		k.Close()
+		cur, _, _ := k.GetStringValue("InstallLocation") // ignored: missing value gives "", compared below
+		k.Close()                                        // ignored: closing a read-only registry key
 		if !strings.EqualFold(strings.TrimRight(cur, `\/`), r.Dst) {
 			continue
 		}

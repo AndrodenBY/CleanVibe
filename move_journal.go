@@ -91,7 +91,7 @@ func (r *record) save() error {
 	if !found {
 		rs = append(rs, *r)
 	}
-	b, _ := json.MarshalIndent(rs, "", "  ")
+	b, _ := json.MarshalIndent(rs, "", "  ") // ignored: plain structs, Marshal cannot fail
 	p := journalPath()
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err

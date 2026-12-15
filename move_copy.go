@@ -115,7 +115,7 @@ func listTree(root string) (map[string]int64, error) {
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(root, p)
+		rel, _ := filepath.Rel(root, p) // ignored: p comes from walking root, so Rel cannot fail
 		if rel == "." {
 			return nil
 		}
@@ -189,11 +189,11 @@ func copyVerified(ctx context.Context, src, dst string) error {
 		return fmt.Errorf("%s is a link or special file, not supported", l)
 	}
 	if err := copyTree(ctx, src, dst, dirSize(src)); err != nil {
-		os.RemoveAll(dst)
+		os.RemoveAll(dst) // ignored: best-effort cleanup, the copy error is returned
 		return err
 	}
 	if err := verifyFn(src, dst); err != nil {
-		os.RemoveAll(dst)
+		os.RemoveAll(dst) // ignored: best-effort cleanup, the verify error is returned
 		return err
 	}
 	return nil

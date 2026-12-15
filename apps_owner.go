@@ -154,7 +154,7 @@ func sharedOwnerIndex() *ownerIndex {
 
 // exeNames lists the exe base names in a folder (top level only).
 func exeNames(dir string) (out []string) {
-	ents, _ := os.ReadDir(dir)
+	ents, _ := os.ReadDir(dir) // ignored: unreadable folder counts as empty
 	for _, e := range ents {
 		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".exe") {
 			out = append(out, e.Name())

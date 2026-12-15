@@ -26,8 +26,8 @@ func eachUninstall(fn func(k registry.Key, name, loc string)) {
 		if err != nil {
 			continue
 		}
-		subs, _ := parent.ReadSubKeyNames(-1)
-		parent.Close()
+		subs, _ := parent.ReadSubKeyNames(-1) // ignored: read-only scan, no names means no results
+		parent.Close()                        // ignored: closing a read-only registry key
 		for _, s := range subs {
 			k, err := registry.OpenKey(u.root, u.path+`\`+s, registry.QUERY_VALUE|registry.SET_VALUE)
 			if err != nil {
@@ -35,10 +35,10 @@ func eachUninstall(fn func(k registry.Key, name, loc string)) {
 					continue
 				}
 			}
-			name, _, _ := k.GetStringValue("DisplayName")
-			loc, _, _ := k.GetStringValue("InstallLocation")
+			name, _, _ := k.GetStringValue("DisplayName")    // ignored: missing value gives "", entry is skipped
+			loc, _, _ := k.GetStringValue("InstallLocation") // ignored: missing value gives ""
 			fn(k, name, strings.TrimRight(loc, `\/`))
-			k.Close()
+			k.Close() // ignored: closing a read-only registry key
 		}
 	}
 }

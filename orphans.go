@@ -164,7 +164,7 @@ func gatherFacts(p string) (f folderFacts) {
 		}
 		return nil
 	})
-	ents, _ := os.ReadDir(p)
+	ents, _ := os.ReadDir(p) // ignored: unreadable folder counts as empty, scoring only
 	f.OnlyCache = len(ents) > 0
 	for _, e := range ents {
 		l := strings.ToLower(e.Name())
@@ -199,7 +199,7 @@ func (c *scoreCtx) candidates(root string) (out []string) {
 			continue
 		}
 		if c.vendor[normName(e.Name())] && !c.appTok[normName(e.Name())] {
-			sub, _ := os.ReadDir(p)
+			sub, _ := os.ReadDir(p) // ignored: unreadable folder counts as empty, scoring only
 			for _, s := range sub {
 				if s.IsDir() {
 					out = append(out, filepath.Join(p, s.Name()))

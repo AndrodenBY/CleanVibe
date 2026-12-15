@@ -5,6 +5,7 @@ package main
 // Shared helpers for the move tests (CV-MOVE-T1..T8). Test names: TestT<n>_<P|N><k>_<Name>.
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -189,4 +190,28 @@ func plan(t *testing.T) (root, src, dst string) {
 	src, dst = filepath.Join(root, "app"), filepath.Join(root, "moved", "app")
 	mkApp(t, src)
 	return
+}
+
+// CV-GO-3: when the junction fails and the old folder cannot be restored, the copy must stay.
+func TestMove_JunctionFailRollbackFailKeepsCopy(t *testing.T) {
+	isolate(t)
+	crossVol(t)
+	fakeFree(t, 1<<40)
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "App"), filepath.Join(root, "moved", "App")
+	mkApp(t, src)
+	mkJunction = func(l, tg string) error {
+		os.RemoveAll(l + ".cleanvibe-old") // the old folder vanishes, so the rename back must fail
+		return errors.New("injected junction failure")
+	}
+	err := moveCtx(context.Background(), src, dst)
+	if err == nil || !strings.Contains(err.Error(), "rollback failed") {
+		t.Fatalf("want rollback error, got %v", err)
+	}
+	if !exists(filepath.Join(dst, "sub", "a.txt")) {
+		t.Fatal("the only copy was deleted")
+	}
+	if lastState(t) == stRolledBack {
+		t.Fatal("state must not be rolled_back")
+	}
 }

@@ -32,7 +32,7 @@ func clRecycle(paths []string) error {
 	buf = append(buf, 0)
 	const foDelete, allowUndo, noConfirm, silent, noErrUI = 3, 0x40, 0x10, 0x4, 0x400
 	op := clShFileOp{Func: foDelete, From: &buf[0], Flags: allowUndo | noConfirm | silent | noErrUI}
-	r, _, _ := procSHFileOperation.Call(uintptr(unsafe.Pointer(&op)))
+	r, _, _ := procSHFileOperation.Call(uintptr(unsafe.Pointer(&op))) // ignored: LastErr from Call is not used, the return code r is checked
 	if r != 0 {
 		return fmt.Errorf("SHFileOperation error 0x%x", r)
 	}

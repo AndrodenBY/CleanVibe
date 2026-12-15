@@ -164,22 +164,22 @@ func readEntries() (out []rawEntry) {
 		if err != nil {
 			continue
 		}
-		subs, _ := parent.ReadSubKeyNames(-1)
-		parent.Close()
+		subs, _ := parent.ReadSubKeyNames(-1) // ignored: read-only scan
+		parent.Close()                        // ignored: closing a read-only registry key
 		for _, s := range subs {
 			k, err := registry.OpenKey(u.root, u.path+`\`+s, registry.QUERY_VALUE)
 			if err != nil {
 				continue
 			}
-			str := func(n string) string { v, _, _ := k.GetStringValue(n); return v }
-			num := func(n string) uint64 { v, _, _ := k.GetIntegerValue(n); return v }
+			str := func(n string) string { v, _, _ := k.GetStringValue(n); return v }  // ignored: missing value gives ""
+			num := func(n string) uint64 { v, _, _ := k.GetIntegerValue(n); return v } // ignored: missing value gives 0
 			out = append(out, rawEntry{
 				Key: s, Name: str("DisplayName"), Publisher: str("Publisher"),
 				InstallLocation: str("InstallLocation"), UninstallString: str("UninstallString"),
 				DisplayIcon: str("DisplayIcon"), Parent: str("ParentKeyName"), ReleaseType: str("ReleaseType"),
 				System: num("SystemComponent") == 1, MSI: num("WindowsInstaller") == 1,
 			})
-			k.Close()
+			k.Close() // ignored: closing a read-only registry key
 		}
 	}
 	return
