@@ -9,7 +9,8 @@ It does five jobs:
 | `scan` | List cleanable folders with their sizes | No |
 | `clean` | Delete caches, temp files, logs | **Only with `--yes`** |
 | `apps` | List installed apps that live on C: | No |
-| `orphans` | Report AppData folders with no installed app | No (report only) |
+| `orphans` | Report AppData folders with no installed app | No. `--clean --yes` sends them to the Recycle Bin |
+| `rules` | List the cleaning rules and check a rules file | No |
 | `move` | Move an app folder to another drive and leave a junction | Yes |
 | `undo` | Undo a move, or repair a move that stopped half way | Yes |
 
@@ -22,7 +23,7 @@ It does five jobs:
 - **Keep list.** Paths in `%APPDATA%\CleanVibe\keep.txt` are never deleted.
 - **Recent files stay.** Some rules keep files younger than a set age (`min_age_hours`).
 - **`move` is reversible.** Every step is written to a journal. `cleanvibe undo <appdir>` puts the folder back. After a crash, the next `move` or `undo` repairs the unfinished move.
-- **`orphans` deletes nothing.** It is a report. You decide what to do.
+- **`orphans` is a report.** It deletes nothing. `orphans --clean --yes` is the only way to act, and it uses the Recycle Bin.
 
 See [docs/move.md](docs/move.md) for how `move` stays safe.
 
@@ -54,18 +55,20 @@ cleanvibe scan [--json]
 Lists every rule with its size, plus folders found by name (`Cache`, `Logs`, `Temp` and similar) under `%LOCALAPPDATA%` and `%APPDATA%`. Kind `safe` and `unsafe` come from the rules file. Kind `detected` is a name match, not a rule. Nothing is deleted.
 
 ```text
-    5.8 GB   12210 files  safe      User Temp files  [1 locked, 88 recent kept]
-    5.7 GB  119861 files  safe      npm cache  [1 links]
-    2.0 GB   63881 files  detected  C:\Users\<you>\AppData\Local\uv\cache
-    1.0 GB    8982 files  safe      Google Chrome cache (all profiles)
+    5.8 GB   12272 files  safe      User Temp files  [1 locked, 1064 recent kept]  owner: -
+    5.7 GB  119861 files  safe      npm cache  [1 links]  owner: -
+    2.0 GB   63881 files  detected  C:\Users\you\AppData\Local\uv\cache  owner: -
+    1.0 GB    8982 files  safe      Google Chrome cache (all profiles)  owner: Google Chrome
 ```
 
-`--json` prints one JSON object: `{"items":[...]}`.
+`owner:` names the installed app that owns the folder. `-` means no owner was found. The first path of an item that has an owner decides.
+
+`--json` prints one JSON object: `{"items":[...]}`. An item with an owner has an `owner` field. An item without an owner has none.
 
 ### clean
 
 ```text
-cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle]
+cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle] [--reclaim] [--on-reboot]
 ```
 
 | Flag | Effect |
@@ -74,8 +77,18 @@ cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle]
 | `--yes` | Really delete. Without it nothing is deleted. |
 | `--all` | Also run `unsafe` rules (they cost re-download time) and the `detected` folders. |
 | `--recycle` | Send `detected` folders to the Recycle Bin instead of deleting them. Rules always delete. |
+| `--reclaim` | With `--yes`: truncate a locked file to zero bytes. This frees its space while the program keeps the file open. |
+| `--on-reboot` | With `--yes`: queue a locked file for deletion at the next restart. Needs admin. In a normal terminal it prints `--on-reboot needs admin: run in an elevated terminal. Nothing was queued.` and queues nothing. |
 | `--verbose` | Print the paths of each item. |
 | `--json` | Print the report as JSON. |
+
+`--reclaim` and `--on-reboot` change nothing in a dry run. Without them a locked file is only counted as `locked`. The deny list and the keep list still apply to locked files. A dry run with the new flags looks the same as a normal one:
+
+```text
+Total: would free 14.4 GB in 144904 files. Locked: 1. Errors: 0. Skipped: 6.
+2 not-safe rules and all detected folders are not included. Use --all.
+Dry run, nothing deleted. Use --yes to clean.
+```
 
 Example dry run:
 
@@ -119,10 +132,10 @@ Lists installed apps that live on C:. Sources: the registry uninstall keys, fold
 ### orphans
 
 ```text
-cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>]
+cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
 ```
 
-Scores each folder in `%LOCALAPPDATA%` and `%APPDATA%` that no installed app seems to own. Each reason adds or removes points (for example "no installed app matches", "untouched 90 days", "only cache, log or temp folders", "Roaming (settings live here)"). The level is `bad`, `weak`, `good` or `strong`. `--min` hides folders below a level. It deletes nothing.
+Scores each folder in `%LOCALAPPDATA%` and `%APPDATA%` that no installed app seems to own. Each reason adds or removes points (for example "no installed app matches", "untouched 90 days", "only cache, log or temp folders", "Roaming (settings live here)"). The level is `bad`, `weak`, `good` or `strong`. `--min` hides folders below a level. Without `--clean` it deletes nothing.
 
 ```text
  +3 good       2.3 MB  C:\Users\<you>\AppData\Local\.Raycast.backups
@@ -133,6 +146,46 @@ Scores each folder in `%LOCALAPPDATA%` and `%APPDATA%` that no installed app see
 ```
 
 Treat the score as a hint. Check a folder by hand before you delete it.
+
+`--clean` acts on folders at level `good` or higher. It is a dry run unless you add `--yes`. With `--yes` each folder goes to the **Recycle Bin**, so you can restore it. The deny list and the keep list apply. A link is never followed. A folder that is in use, missing or below `good` is skipped. `--yes` without `--clean` is an error.
+
+```text
+would recycle     2.3 MB  C:\Users\you\AppData\Local\.Raycast.backups
+              +1 no installed app matches; +2 untouched 90 days
+
+would recycle 15 folders (148.3 MB). Skipped: 0. Failed: 0.
+Dry run, nothing changed. Add --yes to send them to the Recycle Bin.
+```
+
+### rules
+
+```text
+cleanvibe rules [--json]
+cleanvibe rules --check <file>
+```
+
+Lists the built-in rules and your user rules. Columns: id, kind, `safe` or `unsafe`, `admin` if the rule needs an elevated terminal, the source (`built-in`, `user`, `user, replaces built-in`) and the name. It also checks your user file and prints every problem.
+
+```text
+temp-user              dir   safe         built-in                 User Temp files
+temp-windows           dir   safe   admin built-in                 Windows Temp files
+...
+30 rules. "admin" rules run only in an elevated terminal.
+```
+
+`--check <file>` checks one file and exits with code 1 if it has errors:
+
+```text
+> cleanvibe rules --check rules.json
+ok: 30 rules in rules.json
+
+> cleanvibe rules --check bad.json
+bad.json: warning: rule 1 (id "a"): unknown field "safee" is ignored
+bad.json: error: rule 1 (id "a"): unknown kind "folder", use dir, glob or walk
+error: bad.json has 1 errors
+```
+
+An unknown field is a warning (probably a typo). See [docs/rules.md](docs/rules.md).
 
 ### move
 
@@ -158,7 +211,7 @@ moved. C:\Program Files\MyApp is now a junction to D:\Apps\MyApp
 cleanvibe undo [<appdir>]
 ```
 
-With a path: removes the junction, copies the folder back and restores the registry value. With no argument: repairs unfinished moves, then lists the journal (`state  src -> dst`). The journal is `%LOCALAPPDATA%\cleanvibe\moves.json`.
+With a path: removes the junction, copies the folder back and restores the registry value. With no argument: repairs unfinished moves, then lists the journal (`state  src -> dst`). The journal is `%LOCALAPPDATA%\cleanvibe\moves.json`. If the environment variable `CLEANVIBE_HOME` is set, the journal is `%CLEANVIBE_HOME%\moves.json` instead. Tests use this so they never touch the real journal.
 
 ```text
 done        C:\Program Files\MyApp -> D:\Apps\MyApp
@@ -168,7 +221,7 @@ States are `copying`, `copied`, `renamed`, `linked`, `done`, `undone` and `rolle
 
 ## Rules file
 
-Cleaning rules live in `rules.json`. It is embedded in the program. The file at `%APPDATA%\CleanVibe\rules.json` adds rules. A user rule with an existing `id` replaces the built-in rule. A broken user file gives a warning and is ignored. Format, kinds and examples: [docs/rules.md](docs/rules.md).
+Cleaning rules live in `rules.json`. It is embedded in the program. The file at `%APPDATA%\CleanVibe\rules.json` adds rules. A user rule with an existing `id` replaces the built-in rule. A broken user file gives a warning and is ignored. Use `cleanvibe rules` to see the result and `cleanvibe rules --check <file>` to test a file. Format, kinds and examples: [docs/rules.md](docs/rules.md).
 
 ## Limits and known gaps
 
@@ -177,7 +230,8 @@ Cleaning rules live in `rules.json`. It is embedded in the program. The file at 
 - `move` copies with `robocopy`. It checks file lists and sizes, not hashes.
 - `orphans` and `detected` folders are heuristics. They can be wrong.
 - Rules marked `admin` are skipped in a normal terminal.
-- Recycle Bin support covers `detected` folders only.
+- Recycle Bin support covers `detected` folders (`clean --recycle`) and orphan folders (`orphans --clean`). Rules always delete.
+- `--reclaim` empties a locked file but does not delete it. `--on-reboot` needs admin and acts only at the next restart.
 - No installer. No license file yet (the owner has not chosen one).
 
 ## Tickets and commits

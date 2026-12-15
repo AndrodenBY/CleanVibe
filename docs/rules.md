@@ -81,6 +81,15 @@ Replace a built-in rule. This one makes the Windows temp rule need an admin term
 
 The deny list and the keep list apply to user rules too. A rule cannot delete a protected folder.
 
+## Check your file
+
+```text
+cleanvibe rules                 list built-in and user rules, and the problems in your file
+cleanvibe rules --check <file>  check one file; exit code 1 when it has errors
+```
+
+`rules` shows where each rule comes from: `built-in`, `user` or `user, replaces built-in`. The check lists all problems, not only the first. Bad JSON gives the line and column. Bad content gives the rule number and id. An unknown field is a warning, not an error.
+
 ## Errors
 
 The loader refuses the whole file for these faults:

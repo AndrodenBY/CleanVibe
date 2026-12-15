@@ -44,7 +44,7 @@ Robocopy exit codes 0 to 7 count as success. 8 or higher is a failure.
 
 ## The journal
 
-File: `%LOCALAPPDATA%\cleanvibe\moves.json`. Each move is one record with source, target, backup path, state, process id, time and saved registry values. It is written to a temp file, flushed and renamed, so a crash does not leave a half file. If CleanVibe cannot write the journal before the move, the move does not start.
+File: `%LOCALAPPDATA%\cleanvibe\moves.json`. If `CLEANVIBE_HOME` is set, the file is `%CLEANVIBE_HOME%\moves.json`. Each move is one record with source, target, backup path, state, process id, time and saved registry values. It is written to a temp file, flushed and renamed, so a crash does not leave a half file. If CleanVibe cannot write the journal before the move, the move does not start.
 
 States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`. The last three are final.
 
