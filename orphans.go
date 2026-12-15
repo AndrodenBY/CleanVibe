@@ -239,7 +239,7 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 	return
 }
 
-const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>]  (report only, deletes nothing)"
+const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]  (report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin)"
 
 func parseOrphanArgs(args []string) (min int, snap string, err error) {
 	min = lvWeak
@@ -276,6 +276,10 @@ func orphans() error {
 }
 
 func orphansCmd(args []string, w io.Writer, local, roaming string) error {
+	clean, yes, args, err := splitCleanFlags(args)
+	if err != nil {
+		return err
+	}
 	min, snap, err := parseOrphanArgs(args)
 	if err != nil {
 		return err
@@ -292,8 +296,15 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 	for i := range list {
 		list[i].Exes = exeNames(list[i].Dir)
 	}
+	if clean && min < lvGood {
+		min = lvGood // ponytail: clean acts on good or higher only; lower levels are never listed for deletion
+	}
 	c := newScoreCtx(list, gone, time.Now())
 	res := c.findOrphans(local, roaming, min)
+	if clean {
+		orphansClean(w, res, yes)
+		return nil
+	}
 	for _, o := range res {
 		fmt.Fprintf(w, "%+3d %-6s %10s  %s\n", sumRecs(o.Recs), levelNames[o.Level], human(o.Size), o.Path)
 		var why []string

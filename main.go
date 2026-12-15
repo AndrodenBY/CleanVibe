@@ -47,25 +47,18 @@ func main() {
 func usage() {
 	fmt.Println(`CleanVibe
   cleanvibe scan [--json]         list cleanable folders with sizes
-  cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle]
+  cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle] [--reclaim] [--on-reboot]
                                   dry run unless --yes; --all also runs not-safe rules and "detected" folders;
                                   --recycle sends detected folders to the Recycle Bin
+                                  --reclaim empties locked files; --on-reboot queues them for deletion at restart (needs admin)
                                   keep list: %APPDATA%\CleanVibe\keep.txt, extra rules: %APPDATA%\CleanVibe\rules.json
   cleanvibe apps [--details] [--snapshot <file>]
                                   list installed apps living on C: (registry, folders, Steam);
                                   --details shows services, shortcuts, App Paths; --snapshot saves the list
-  cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>]
-                                  report AppData folders with no installed app; deletes nothing
+  cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
+                                  report AppData folders with no installed app;
+                                  --clean --yes sends folders of level good or higher to the Recycle Bin (dry run without --yes)
   cleanvibe move <appdir> <newdir>  move app, leave a junction at the old path
   cleanvibe undo [<appdir>]       undo a move; no argument: repair unfinished moves and list moves`)
 	os.Exit(2)
-}
-
-func has(f string) bool {
-	for _, a := range os.Args[2:] {
-		if a == f {
-			return true
-		}
-	}
-	return false
 }

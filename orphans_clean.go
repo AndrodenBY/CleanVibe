@@ -1,0 +1,126 @@
+//go:build windows
+
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// Replaced in tests: keep list, "folder in use" test and the Recycle Bin call.
+var (
+	orphanKeepFn = func() []string { return clLoadKeep(clKeepFile()) }
+	orphanBusyFn = orphanFolderBusy
+)
+
+// splitCleanFlags takes --clean and --yes out of args. The rest goes to parseOrphanArgs.
+func splitCleanFlags(args []string) (clean, yes bool, rest []string, err error) {
+	for _, a := range args {
+		switch a {
+		case "--clean":
+			clean = true
+		case "--yes":
+			yes = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	if yes && !clean {
+		err = fmt.Errorf("--yes works only with --clean. %s", orphansUsage)
+	}
+	return
+}
+
+// orphanFolderBusy reports a running program whose exe file is inside p.
+func orphanFolderBusy(p string) bool {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return true // cannot tell: treat as in use
+	}
+	defer windows.CloseHandle(snap)
+	pe := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		h, e := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pe.ProcessID)
+		if e != nil {
+			continue
+		}
+		buf := make([]uint16, 1024)
+		n := uint32(len(buf))
+		e = windows.QueryFullProcessImageName(h, 0, &buf[0], &n)
+		windows.CloseHandle(h)
+		if e == nil && underOrEq(windows.UTF16ToString(buf[:n]), p) {
+			return true
+		}
+	}
+	return false
+}
+
+// orphanVerdict says why a folder must not be recycled, or "" when it may.
+func orphanVerdict(o orphan, keep []string) string {
+	fi, err := os.Lstat(o.Path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "missing"
+	case err != nil:
+		return "cannot read: " + err.Error()
+	case clIsLink(fi) || !fi.IsDir():
+		return "link or not a folder, not followed"
+	case o.Level < lvGood:
+		return "below good, not touched"
+	case clDenied(o.Path):
+		return "deny list"
+	case clKept(o.Path, keep):
+		return "keep list"
+	case orphanBusyFn(o.Path):
+		return "in use"
+	}
+	return ""
+}
+
+// orphansClean prints one result line per folder, and with yes sends the good ones to the Recycle Bin.
+func orphansClean(w io.Writer, res []orphan, yes bool) {
+	keep := orphanKeepFn()
+	var done, skipped, failed int
+	var bytes int64
+	for _, o := range res {
+		verb, note := "would recycle", ""
+		if why := orphanVerdict(o, keep); why != "" {
+			verb, note = "skipped", " ("+why+")"
+			skipped++
+		} else if yes {
+			if err := clRecycleFn([]string{filepath.Clean(o.Path)}); err != nil {
+				verb, note = "failed", " ("+err.Error()+")"
+				failed++
+			} else {
+				verb = "recycled"
+				done++
+				bytes += o.Size
+			}
+		} else {
+			done++
+			bytes += o.Size
+		}
+		fmt.Fprintf(w, "%-13s %10s  %s%s\n", verb, human(o.Size), o.Path, note)
+		var why []string
+		for _, r := range o.Recs {
+			why = append(why, fmt.Sprintf("%+d %s", r.Pts, r.Why))
+		}
+		fmt.Fprintf(w, "              %s\n", strings.Join(why, "; "))
+	}
+	word := "would recycle"
+	if yes {
+		word = "recycled"
+	}
+	fmt.Fprintf(w, "\n%s %d folders (%s). Skipped: %d. Failed: %d.\n", word, done, human(bytes), skipped, failed)
+	if !yes {
+		fmt.Fprintln(w, "Dry run, nothing changed. Add --yes to send them to the Recycle Bin.")
+	}
+}
