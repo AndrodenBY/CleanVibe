@@ -47,7 +47,13 @@ func (r *record) final() bool {
 }
 
 // journalPath is a var so tests can point it at a temp file.
-var journalPath = func() string {
+var journalPath = defaultJournalPath
+
+// defaultJournalPath is the real journal. CLEANVIBE_HOME, when set, replaces %LOCALAPPDATA%\cleanvibe.
+func defaultJournalPath() string {
+	if h := os.Getenv("CLEANVIBE_HOME"); h != "" {
+		return filepath.Join(h, "moves.json")
+	}
 	base := os.Getenv("LOCALAPPDATA")
 	if base == "" {
 		base = os.TempDir()

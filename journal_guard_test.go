@@ -1,0 +1,57 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// runGuardedJournal runs all tests with the in-process journal in a temp folder.
+// It fails the run if the real journal file changes (content or modification time).
+func runGuardedJournal(m *testing.M) int {
+	real := defaultJournalPath()
+	snap := func() (string, int64) {
+		b, err := os.ReadFile(real)
+		if err != nil {
+			return "", -1
+		}
+		st, _ := os.Stat(real)
+		return string(b), st.ModTime().UnixNano()
+	}
+	c0, t0 := snap()
+	dir, err := os.MkdirTemp("", "cvjournal")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	jp := filepath.Join(dir, "moves.json")
+	journalPath = func() string { return jp }
+	code := m.Run()
+	journalPath = defaultJournalPath
+	if c1, t1 := snap(); t0 != -1 && (c0 != c1 || t0 != t1) {
+		fmt.Fprintf(os.Stderr, "FAIL: tests changed the real journal %s\n", real)
+		return 1
+	}
+	return code
+}
+
+func TestJournalPathHome(t *testing.T) {
+	t.Setenv("CLEANVIBE_HOME", `C:\x`)
+	t.Setenv("LOCALAPPDATA", `C:\other`)
+	if got := defaultJournalPath(); got != `C:\x\moves.json` {
+		t.Fatalf("home set: %s", got)
+	}
+	t.Setenv("CLEANVIBE_HOME", "")
+	if got := defaultJournalPath(); got != `C:\other\cleanvibe\moves.json` {
+		t.Fatalf("home unset: %s", got)
+	}
+}
+
+// The guard only catches a change if the test run can see it: unit tests must never use the default path.
+func TestJournalPathIsTempInTests(t *testing.T) {
+	if p := journalPath(); p == defaultJournalPath() {
+		t.Fatalf("tests use the real journal path %s", p)
+	}
+}

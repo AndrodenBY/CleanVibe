@@ -105,7 +105,7 @@ func e2eFakeExe(t *testing.T) string {
 }
 
 func TestMain(m *testing.M) {
-	code := m.Run()
+	code := runGuardedJournal(m)
 	if e2eToolDir != "" {
 		os.RemoveAll(e2eToolDir)
 	}

@@ -52,9 +52,10 @@ type cliRes struct {
 func runCLI(t *testing.T, sandbox bool, args ...string) cliRes {
 	t.Helper()
 	c := exec.Command(cliBin(t), args...)
+	c.Env = append(os.Environ(), "CLEANVIBE_HOME="+t.TempDir()) // never the real journal
 	if sandbox {
 		d := t.TempDir()
-		c.Env = append(os.Environ(), "APPDATA="+d, "LOCALAPPDATA="+d)
+		c.Env = append(c.Env, "APPDATA="+d, "LOCALAPPDATA="+d)
 	}
 	var o, e bytes.Buffer
 	c.Stdout, c.Stderr = &o, &e
