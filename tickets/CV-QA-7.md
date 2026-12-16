@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | shared |
 | **Labels** | tests, tooling |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | User question: how to run the tests of one feature only |
 | **Depends on** | none (rename after the open audit branches are merged, to avoid conflicts) |
 | **Files** | `*_test.go`, `docs/testing.md` (new) |
@@ -40,6 +40,6 @@ Out of scope: changing what a test checks, and splitting the package.
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: 319 top-level Test/Fuzz functions renamed to `Test<Feature>_<Case>` (script-driven, file name gives the feature, Scan/Rules by test name; no test fell into Shared, so no unclear case). A `// CV-QA-7: was <old name>` comment sits above each. The `-test.run=` string of the helper process and one header comment were updated. New `naming_test.go` (`TestShared_TestNamesHaveFeaturePrefix`, parses source) is the AC-T check, so the count is now 320. New `docs/testing.md`. `scripts/coverage.ps1` already used `TestCLI_`; no fuzz corpus folders, workflows or mutation script name tests.
+- How it was verified: `go test -list '.*' .` gave 319 names before and 319 after (all match the prefix). Only function names, the `was` comments and the helper string changed in the diff (checked with `git diff -U0`). gofmt and go vet (also `-tags crashtest`) clean. Full `go test -count=1 ./...` passed (409 s on a loaded machine). Adding a `TestBad` made the naming test fail. `-run '^TestMove_'` lists 193 tests, none of Clean or Apps.
+- Known limits: ticket codes stay inside case names (`TestMove_T5_P1_...`). Tests under build tags other than windows/crashtest are not seen by `go test -list` (none exist now).

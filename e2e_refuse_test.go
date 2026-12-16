@@ -30,7 +30,8 @@ func refused(t *testing.T, e *e2eEnv, want string, env ...string) {
 	}
 }
 
-func TestE2EMoveRefusals(t *testing.T) {
+// CV-QA-7: was TestE2EMoveRefusals.
+func TestMove_E2E_MoveRefusals(t *testing.T) {
 	t.Run("app running", func(t *testing.T) {
 		e := newE2E(t)
 		e2eStartFake(t, e.src)
@@ -72,7 +73,8 @@ func TestE2EMoveRefusals(t *testing.T) {
 }
 
 // Protected folders are refused before any disk change. The test only passes them as the source.
-func TestE2EMoveProtected(t *testing.T) {
+// CV-QA-7: was TestE2EMoveProtected.
+func TestMove_E2E_MoveProtected(t *testing.T) {
 	win := os.Getenv("WINDIR")
 	if win == "" {
 		t.Skip("WINDIR not set")

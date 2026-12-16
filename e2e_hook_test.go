@@ -5,7 +5,8 @@ package main
 import "testing"
 
 // The release binary must ignore the test hook variables. The crashtest binary must obey them.
-func TestE2E_HooksOffInReleaseBinary(t *testing.T) {
+// CV-QA-7: was TestE2E_HooksOffInReleaseBinary.
+func TestMove_E2E_HooksOffInReleaseBinary(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	// Plain binary: crash, forced copy and fake free space are all ignored, so the move works.
@@ -17,7 +18,8 @@ func TestE2E_HooksOffInReleaseBinary(t *testing.T) {
 	}
 }
 
-func TestE2E_HooksOnInCrashtestBinary(t *testing.T) {
+// CV-QA-7: was TestE2E_HooksOnInCrashtestBinary.
+func TestMove_E2E_HooksOnInCrashtestBinary(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	out, code := e.run([]string{"CLEANVIBE_FORCE_COPY=1", "CLEANVIBE_CRASH_AT=before-done"}, "move", e.src, e.dst)

@@ -4,7 +4,8 @@ package main
 
 import "testing"
 
-func TestOwnerOf(t *testing.T) {
+// CV-QA-7: was TestOwnerOf.
+func TestApps_OwnerOf(t *testing.T) {
 	ix := newOwnerIndex([]appInfo{
 		{Name: "Visual Studio Code", Publisher: "Microsoft Corporation", Exes: []string{"Code.exe"}},
 		{Name: "Google Chrome", Publisher: "Google LLC", Exes: []string{"chrome.exe"}},

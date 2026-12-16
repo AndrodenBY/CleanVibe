@@ -58,7 +58,8 @@ func clFiles(root string, names ...string) (left []string) {
 	return
 }
 
-func TestCleanHelperProcess(t *testing.T) {
+// CV-QA-7: was TestCleanHelperProcess.
+func TestClean_HelperProcess(t *testing.T) {
 	cmd := os.Getenv("CLEANVIBE_TEST_HELPER")
 	if cmd == "" {
 		return // normal test run: only the parent test starts this helper
@@ -75,7 +76,7 @@ func TestCleanHelperProcess(t *testing.T) {
 // clChild runs cleanCmd or scanCmd in a child process and returns its exit code and output.
 func clChild(t *testing.T, cmd, args string) (int, string) {
 	t.Helper()
-	c := exec.Command(os.Args[0], "-test.run=^TestCleanHelperProcess$")
+	c := exec.Command(os.Args[0], "-test.run=^TestClean_HelperProcess$")
 	c.Env = append(os.Environ(), "CLEANVIBE_TEST_HELPER="+cmd, "CLEANVIBE_TEST_ARGS="+args)
 	out, err := c.CombinedOutput()
 	var ee *exec.ExitError
@@ -90,7 +91,8 @@ func clChild(t *testing.T, cmd, args string) (int, string) {
 
 // ---- CV-CLEAN-T5 ----
 
-func TestCleanT5_Flags(t *testing.T) {
+// CV-QA-7: was TestCleanT5_Flags.
+func TestClean_T5_Flags(t *testing.T) {
 	for _, c := range []struct {
 		args string
 		want clFlagSet
@@ -122,7 +124,8 @@ func TestCleanT5_Flags(t *testing.T) {
 	})
 }
 
-func TestCleanT5_ExitCodeOnBadFlag(t *testing.T) {
+// CV-QA-7: was TestCleanT5_ExitCodeOnBadFlag.
+func TestClean_T5_ExitCodeOnBadFlag(t *testing.T) {
 	for _, c := range []struct{ cmd, args string }{
 		{"clean", "--bogus"}, {"clean", "--YES"}, {"clean", "--yes --nope"}, {"scan", "--bogus"},
 		{"scan", "--yes"}, {"scan", "--all"}, {"scan", "--recycle"}, {"scan", "--verbose"},
@@ -137,7 +140,8 @@ func TestCleanT5_ExitCodeOnBadFlag(t *testing.T) {
 	}
 }
 
-func TestCleanT5_DefaultSafeOnlyAndAll(t *testing.T) {
+// CV-QA-7: was TestCleanT5_DefaultSafeOnlyAndAll.
+func TestClean_T5_DefaultSafeOnlyAndAll(t *testing.T) {
 	pos(t, "default run (--yes) => only safe rules run, not-safe rule untouched, footer says so", func(t *testing.T) {
 		clSandbox(t)
 		root := t.TempDir()
@@ -210,7 +214,8 @@ func TestCleanT5_DefaultSafeOnlyAndAll(t *testing.T) {
 	})
 }
 
-func TestCleanT5_JSON(t *testing.T) {
+// CV-QA-7: was TestCleanT5_JSON.
+func TestClean_T5_JSON(t *testing.T) {
 	decode := func(t *testing.T, s string) map[string]any {
 		t.Helper()
 		dec := json.NewDecoder(strings.NewReader(s))
@@ -286,7 +291,8 @@ func TestCleanT5_JSON(t *testing.T) {
 	})
 }
 
-func TestCleanT5_Render(t *testing.T) {
+// CV-QA-7: was TestCleanT5_Render.
+func TestClean_T5_Render(t *testing.T) {
 	full := &clItem{Name: "Full", Kind: "safe", Paths: []string{`C:\p1`, `C:\p2`},
 		clStats: clStats{Size: 2048, Files: 3, Locked: 1, Errors: 2, Recent: 4, Kept: 5, Denied: 6, Links: 7, Msgs: []string{`C:\x: boom`}}}
 	skipped := &clItem{Name: "Skip me", Skip: "needs admin, run in an elevated terminal"}
@@ -372,7 +378,8 @@ func TestCleanT5_Render(t *testing.T) {
 
 // ---- CV-CLEAN-T7 ----
 
-func TestCleanT7_EmbeddedRules(t *testing.T) {
+// CV-QA-7: was TestCleanT7_EmbeddedRules.
+func TestRules_CleanT7_EmbeddedRules(t *testing.T) {
 	rs := embeddedRules(t)
 	known := map[string]bool{"temp": true, "localappdata": true, "appdata": true, "windir": true, "programdata": true, "userprofile": true}
 	varRe := regexp.MustCompile(`%([^%]+)%`)
@@ -492,7 +499,8 @@ func clFakeRecycle(t *testing.T, fail error) *[][]string {
 	return &calls
 }
 
-func TestCleanT8_Recycle(t *testing.T) {
+// CV-QA-7: was TestCleanT8_Recycle.
+func TestClean_T8_Recycle(t *testing.T) {
 	detectedTree := func(t *testing.T) (local, f string) {
 		local, _ = clSandbox(t)
 		f = filepath.Join(local, "App", "Cache", "f.bin")
@@ -615,7 +623,8 @@ func TestCleanT8_Recycle(t *testing.T) {
 
 // ---- CV-SCAN-T1 ----
 
-func TestScanT1_Detected(t *testing.T) {
+// CV-QA-7: was TestScanT1_Detected.
+func TestScan_T1_Detected(t *testing.T) {
 	mkdirs := func(t *testing.T, root string, dirs ...string) {
 		for _, d := range dirs {
 			clWrite(t, filepath.Join(root, d, "f.bin"), "12345")
@@ -755,7 +764,8 @@ func TestScanT1_Detected(t *testing.T) {
 	})
 }
 
-func TestScanT1_ScanItems(t *testing.T) {
+// CV-QA-7: was TestScanT1_ScanItems.
+func TestScan_T1_ScanItems(t *testing.T) {
 	pos(t, "items are sorted by size, largest first", func(t *testing.T) {
 		clSandbox(t)
 		root := t.TempDir()
@@ -820,7 +830,8 @@ func TestScanT1_ScanItems(t *testing.T) {
 
 // ---- CV-SCAN-T2 ----
 
-func TestScanT2_Output(t *testing.T) {
+// CV-QA-7: was TestScanT2_Output.
+func TestScan_T2_Output(t *testing.T) {
 	items := []*clItem{
 		{Name: "Big", Kind: "safe", clStats: clStats{Size: 5 << 20, Files: 10}},
 		{Name: "Small", Kind: "unsafe", clStats: clStats{Size: 100, Files: 1, Locked: 1}},
@@ -913,7 +924,8 @@ func TestScanT2_Output(t *testing.T) {
 	})
 }
 
-func TestCleanT5_MachineFacts(t *testing.T) {
+// CV-QA-7: was TestCleanT5_MachineFacts.
+func TestClean_T5_MachineFacts(t *testing.T) {
 	pos(t, "clEnvNow => process list found, keep file path under %APPDATA%\\CleanVibe", func(t *testing.T) {
 		env := clEnvNow()
 		if env.RunErr != nil || len(env.Running) == 0 {

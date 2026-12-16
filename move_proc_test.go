@@ -12,7 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestT2_P1_ImagePathExeForms(t *testing.T) {
+// CV-QA-7: was TestT2_P1_ImagePathExeForms.
+func TestMove_T2_P1_ImagePathExeForms(t *testing.T) {
 	for in, want := range map[string]string{
 		`"C:\App\svc.exe" -k run`:          `C:\App\svc.exe`,
 		`"C:\Program Files\X\svc.exe"`:     `C:\Program Files\X\svc.exe`,
@@ -28,26 +29,30 @@ func TestT2_P1_ImagePathExeForms(t *testing.T) {
 	}
 }
 
-func TestT2_P2_EmptyFolderNoBlockers(t *testing.T) {
+// CV-QA-7: was TestT2_P2_EmptyFolderNoBlockers.
+func TestMove_T2_P2_EmptyFolderNoBlockers(t *testing.T) {
 	if got := runningUnder(t.TempDir()); len(got) != 0 {
 		t.Fatalf("got %v", got)
 	}
 }
 
-func TestT2_P3_ProcessUnderFolderListed(t *testing.T) {
+// CV-QA-7: was TestT2_P3_ProcessUnderFolderListed.
+func TestMove_T2_P3_ProcessUnderFolderListed(t *testing.T) {
 	app := t.TempDir()
 	cmd := startPing(t, app)
 	got := strings.Join(runningUnder(app), "\n")
 	contains(t, got, "ping.exe", fmt.Sprintf("PID %d", cmd.Process.Pid))
 }
 
-func TestT2_P4_ProcessInSubfolderListed(t *testing.T) {
+// CV-QA-7: was TestT2_P4_ProcessInSubfolderListed.
+func TestMove_T2_P4_ProcessInSubfolderListed(t *testing.T) {
 	app := t.TempDir()
 	startPing(t, filepath.Join(app, "bin", "x64"))
 	contains(t, strings.Join(runningUnder(app), "\n"), "ping.exe")
 }
 
-func TestT2_P5_StoppedProcessNotListed(t *testing.T) {
+// CV-QA-7: was TestT2_P5_StoppedProcessNotListed.
+func TestMove_T2_P5_StoppedProcessNotListed(t *testing.T) {
 	app := t.TempDir()
 	cmd := startPing(t, app)
 	cmd.Process.Kill()
@@ -57,7 +62,8 @@ func TestT2_P5_StoppedProcessNotListed(t *testing.T) {
 	}
 }
 
-func TestT2_P6_LoadedModuleListed(t *testing.T) {
+// CV-QA-7: was TestT2_P6_LoadedModuleListed.
+func TestMove_T2_P6_LoadedModuleListed(t *testing.T) {
 	app := t.TempDir()
 	b, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "System32", "msimg32.dll"))
 	if err != nil {
@@ -75,7 +81,8 @@ func TestT2_P6_LoadedModuleListed(t *testing.T) {
 	}
 }
 
-func TestT2_P7_RunningServiceListed(t *testing.T) {
+// CV-QA-7: was TestT2_P7_RunningServiceListed.
+func TestMove_T2_P7_RunningServiceListed(t *testing.T) {
 	got := servicesUnder(filepath.Join(os.Getenv("WINDIR"), "System32"))
 	if len(got) == 0 {
 		t.Skip("no running service with an image under System32 is visible to this user")
@@ -83,13 +90,15 @@ func TestT2_P7_RunningServiceListed(t *testing.T) {
 	contains(t, got[0], "service ")
 }
 
-func TestT2_P8_ServiceRunningUnknownIsRunning(t *testing.T) {
+// CV-QA-7: was TestT2_P8_ServiceRunningUnknownIsRunning.
+func TestMove_T2_P8_ServiceRunningUnknownIsRunning(t *testing.T) {
 	if !serviceRunning(0, "AnyService") {
 		t.Fatal("unknown state must count as running")
 	}
 }
 
-func TestT2_N1_SiblingPrefixNotListed(t *testing.T) {
+// CV-QA-7: was TestT2_N1_SiblingPrefixNotListed.
+func TestMove_T2_N1_SiblingPrefixNotListed(t *testing.T) {
 	root := t.TempDir()
 	startPing(t, filepath.Join(root, "app2"))
 	if got := runningUnder(filepath.Join(root, "app")); len(got) != 0 {
@@ -97,7 +106,8 @@ func TestT2_N1_SiblingPrefixNotListed(t *testing.T) {
 	}
 }
 
-func TestT2_N2_ImagePathExeOddInputs(t *testing.T) {
+// CV-QA-7: was TestT2_N2_ImagePathExeOddInputs.
+func TestMove_T2_N2_ImagePathExeOddInputs(t *testing.T) {
 	for in, want := range map[string]string{
 		``:                     ``,
 		`"C:\App\svc.exe -x`:   `C:\App\svc.exe -x`,
@@ -110,13 +120,15 @@ func TestT2_N2_ImagePathExeOddInputs(t *testing.T) {
 	}
 }
 
-func TestT2_N3_NoServiceInTempFolder(t *testing.T) {
+// CV-QA-7: was TestT2_N3_NoServiceInTempFolder.
+func TestMove_T2_N3_NoServiceInTempFolder(t *testing.T) {
 	if got := servicesUnder(t.TempDir()); len(got) != 0 {
 		t.Fatalf("got %v", got)
 	}
 }
 
-func TestT2_N4_MoveRefusedWhileRunning(t *testing.T) {
+// CV-QA-7: was TestT2_N4_MoveRefusedWhileRunning.
+func TestMove_T2_N4_MoveRefusedWhileRunning(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -131,7 +143,8 @@ func TestT2_N4_MoveRefusedWhileRunning(t *testing.T) {
 	}
 }
 
-func TestT2_N5_SameVolumeMoveRefusedWhileRunning(t *testing.T) {
+// CV-QA-7: was TestT2_N5_SameVolumeMoveRefusedWhileRunning.
+func TestMove_T2_N5_SameVolumeMoveRefusedWhileRunning(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	startPing(t, src)
@@ -143,7 +156,8 @@ func TestT2_N5_SameVolumeMoveRefusedWhileRunning(t *testing.T) {
 	}
 }
 
-func TestT2_N6_UndoRefusedWhileRunning(t *testing.T) {
+// CV-QA-7: was TestT2_N6_UndoRefusedWhileRunning.
+func TestMove_T2_N6_UndoRefusedWhileRunning(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	if err := move(src, dst); err != nil {
@@ -159,7 +173,8 @@ func TestT2_N6_UndoRefusedWhileRunning(t *testing.T) {
 	}
 }
 
-func TestT2_N7_BlockerMessageNamesProcess(t *testing.T) {
+// CV-QA-7: was TestT2_N7_BlockerMessageNamesProcess.
+func TestMove_T2_N7_BlockerMessageNamesProcess(t *testing.T) {
 	app := t.TempDir()
 	startPing(t, app)
 	err := checkNotRunning(app)

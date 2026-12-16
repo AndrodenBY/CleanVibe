@@ -10,7 +10,8 @@ import (
 
 // CV-FIX-2: a junction exists but the journal never reached "linked".
 
-func TestFix2_P1_SameJunctionBeforeLinkedFinishes(t *testing.T) {
+// CV-QA-7: was TestFix2_P1_SameJunctionBeforeLinkedFinishes.
+func TestMove_Fix2_P1_SameJunctionBeforeLinkedFinishes(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(filepath.Dir(dst), 0o755)
@@ -27,7 +28,8 @@ func TestFix2_P1_SameJunctionBeforeLinkedFinishes(t *testing.T) {
 	}
 }
 
-func TestFix2_P2_CopyJunctionBeforeLinkedFinishes(t *testing.T) {
+// CV-QA-7: was TestFix2_P2_CopyJunctionBeforeLinkedFinishes.
+func TestMove_Fix2_P2_CopyJunctionBeforeLinkedFinishes(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
@@ -45,7 +47,8 @@ func TestFix2_P2_CopyJunctionBeforeLinkedFinishes(t *testing.T) {
 	}
 }
 
-func TestFix2_N1_WrongJunctionRollsBack(t *testing.T) {
+// CV-QA-7: was TestFix2_N1_WrongJunctionRollsBack.
+func TestMove_Fix2_N1_WrongJunctionRollsBack(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	other := filepath.Join(filepath.Dir(src), "other")
@@ -64,7 +67,8 @@ func TestFix2_N1_WrongJunctionRollsBack(t *testing.T) {
 	}
 }
 
-func TestFix2_N2_CopyJunctionTargetMissingRollsBack(t *testing.T) {
+// CV-QA-7: was TestFix2_N2_CopyJunctionTargetMissingRollsBack.
+func TestMove_Fix2_N2_CopyJunctionTargetMissingRollsBack(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
@@ -83,7 +87,8 @@ func TestFix2_N2_CopyJunctionTargetMissingRollsBack(t *testing.T) {
 	}
 }
 
-func TestFix2_N3_SameJunctionTargetMissingKeepsState(t *testing.T) {
+// CV-QA-7: was TestFix2_N3_SameJunctionTargetMissingKeepsState.
+func TestMove_Fix2_N3_SameJunctionTargetMissingKeepsState(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(filepath.Dir(dst), 0o755)

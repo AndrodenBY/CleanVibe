@@ -18,7 +18,8 @@ func embeddedRules(t *testing.T) []clRule {
 	return rs
 }
 
-func TestEmbeddedRulesValid(t *testing.T) { // CV-CLEAN-2 AC1, CV-CLEAN-7 AC1
+// CV-QA-7: was TestEmbeddedRulesValid.
+func TestRules_EmbeddedRulesValid(t *testing.T) { // CV-CLEAN-2 AC1, CV-CLEAN-7 AC1
 	rs := embeddedRules(t)
 	byID := map[string]clRule{}
 	for _, r := range rs {
@@ -40,7 +41,8 @@ func TestEmbeddedRulesValid(t *testing.T) { // CV-CLEAN-2 AC1, CV-CLEAN-7 AC1
 	}
 }
 
-func TestRuleSafety(t *testing.T) { // CV-CLEAN-7 AC2-AC5
+// CV-QA-7: was TestRuleSafety.
+func TestRules_RuleSafety(t *testing.T) { // CV-CLEAN-7 AC2-AC5
 	for _, r := range embeddedRules(t) {
 		for _, p := range r.Paths {
 			low := strings.ToLower(p)
@@ -79,7 +81,8 @@ func TestRuleSafety(t *testing.T) { // CV-CLEAN-7 AC2-AC5
 	}
 }
 
-func TestExpand(t *testing.T) { // CV-CLEAN-2 AC2
+// CV-QA-7: was TestExpand.
+func TestRules_Expand(t *testing.T) { // CV-CLEAN-2 AC2
 	t.Setenv("CVFOO", `C:\x`)
 	t.Setenv("CVNONE", "")
 	if got, ok := clExpand(`%CVFOO%\a`); !ok || got != `C:\x\a` {
@@ -93,7 +96,8 @@ func TestExpand(t *testing.T) { // CV-CLEAN-2 AC2
 	}
 }
 
-func TestUnitsGlobAndEach(t *testing.T) { // CV-CLEAN-2 AC3
+// CV-QA-7: was TestUnitsGlobAndEach.
+func TestRules_UnitsGlobAndEach(t *testing.T) { // CV-CLEAN-2 AC3
 	root := t.TempDir()
 	for _, p := range []string{`User Data\Default\Cache`, `User Data\Profile 1\Cache`, `User Data\Profile 2\Other`} {
 		os.MkdirAll(filepath.Join(root, p), 0o755)
@@ -105,7 +109,8 @@ func TestUnitsGlobAndEach(t *testing.T) { // CV-CLEAN-2 AC3
 	}
 }
 
-func TestUserRulesMerge(t *testing.T) { // CV-CLEAN-2 AC4, AC5
+// CV-QA-7: was TestUserRulesMerge.
+func TestRules_UserRulesMerge(t *testing.T) { // CV-CLEAN-2 AC4, AC5
 	base, _ := clParseRules([]byte(`[{"id":"a","name":"A","kind":"dir","paths":["x"],"safe":true}]`))
 	user, err := clParseRules([]byte(`[{"id":"a","name":"A2","kind":"glob","paths":["y"]},{"id":"b","name":"B","kind":"walk","paths":["z"]}]`))
 	if err != nil {
@@ -126,7 +131,8 @@ func TestUserRulesMerge(t *testing.T) { // CV-CLEAN-2 AC4, AC5
 	}
 }
 
-func TestUserRulesFileBadIsWarning(t *testing.T) {
+// CV-QA-7: was TestUserRulesFileBadIsWarning.
+func TestRules_UserRulesFileBadIsWarning(t *testing.T) {
 	app := t.TempDir()
 	t.Setenv("APPDATA", app)
 	os.MkdirAll(filepath.Join(app, "CleanVibe"), 0o755)

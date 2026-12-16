@@ -10,7 +10,8 @@ import (
 	"testing"
 )
 
-func TestSnapshotCases(t *testing.T) {
+// CV-QA-7: was TestSnapshotCases.
+func TestApps_SnapshotCases(t *testing.T) {
 	dir := t.TempDir()
 	list := []appInfo{{Name: "Prögramm Ünï 日本", Publisher: "Müller", Dir: `C:\Apps\Ünï X`, Source: "registry"}, {Name: "B", Dir: `C:\B`, Source: "folder"}}
 	t.Run("P1_P4", func(t *testing.T) {
@@ -77,7 +78,8 @@ func TestSnapshotCases(t *testing.T) {
 	})
 }
 
-func TestUninstalledSinceCases(t *testing.T) {
+// CV-QA-7: was TestUninstalledSinceCases.
+func TestApps_UninstalledSinceCases(t *testing.T) {
 	a := []snapEntry{{Name: "A", Dir: `C:\A`}, {Name: "B", Dir: `C:\B`}}
 	if g := uninstalledSince(a, a[:1]); len(g) != 1 || g[0].Name != "B" { // P5
 		t.Errorf("%v", g)
@@ -90,7 +92,8 @@ func TestUninstalledSinceCases(t *testing.T) {
 	}
 }
 
-func TestParseAppsArgsCases(t *testing.T) {
+// CV-QA-7: was TestParseAppsArgsCases.
+func TestApps_ParseAppsArgsCases(t *testing.T) {
 	for _, in := range [][]string{{"--snapshot", "f", "--details"}, {"--details", "--snapshot", "f"}} { // P7
 		d, s, err := parseAppsArgs(in)
 		if err != nil || !d || s != "f" {
@@ -107,7 +110,8 @@ func TestParseAppsArgsCases(t *testing.T) {
 	}
 }
 
-func TestAppsCmdCases(t *testing.T) {
+// CV-QA-7: was TestAppsCmdCases.
+func TestApps_CmdCases(t *testing.T) {
 	oldI, oldC := installedAppsFn, collectRelatedFn
 	t.Cleanup(func() { installedAppsFn, collectRelatedFn = oldI, oldC })
 	installedAppsFn = func() []appInfo {

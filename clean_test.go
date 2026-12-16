@@ -12,7 +12,8 @@ import (
 	"testing"
 )
 
-func TestPlanRunningAndAdmin(t *testing.T) { // CV-CLEAN-3, CV-CLEAN-5 AC4
+// CV-QA-7: was TestPlanRunningAndAdmin.
+func TestClean_PlanRunningAndAdmin(t *testing.T) { // CV-CLEAN-3, CV-CLEAN-5 AC4
 	mk := func(exes ...string) *clItem { return &clItem{Name: "x", Exes: exes} }
 	a, b, c := mk("foo.exe"), mk("bar.exe"), mk()
 	adm := mk()
@@ -34,7 +35,8 @@ func TestPlanRunningAndAdmin(t *testing.T) { // CV-CLEAN-3, CV-CLEAN-5 AC4
 	}
 }
 
-func TestProcessesSeesSelf(t *testing.T) {
+// CV-QA-7: was TestProcessesSeesSelf.
+func TestClean_ProcessesSeesSelf(t *testing.T) {
 	m, err := clProcesses()
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +64,8 @@ func testRules(t *testing.T) (root string, rules []clRule) {
 	return root, rs
 }
 
-func TestDryRunThenRealRun(t *testing.T) { // CV-CLEAN-5 AC1-AC4, CV-CLEAN-6 AC4
+// CV-QA-7: was TestDryRunThenRealRun.
+func TestClean_DryRunThenRealRun(t *testing.T) { // CV-CLEAN-5 AC1-AC4, CV-CLEAN-6 AC4
 	root, rules := testRules(t)
 	env := clEnv{Running: map[string]bool{"cvtest-running.exe": true}, Elevated: false}
 	f := clFlagSet{}
@@ -120,7 +123,8 @@ func TestDryRunThenRealRun(t *testing.T) { // CV-CLEAN-5 AC1-AC4, CV-CLEAN-6 AC4
 	}
 }
 
-func TestFlags(t *testing.T) { // CV-CLEAN-5 AC5
+// CV-QA-7: was TestFlags.
+func TestClean_Flags(t *testing.T) { // CV-CLEAN-5 AC5
 	if f, err := clFlags([]string{"--yes", "--json", "--all"}); err != nil || !f.yes || !f.json || !f.all {
 		t.Errorf("%+v %v", f, err)
 	}
@@ -129,7 +133,8 @@ func TestFlags(t *testing.T) { // CV-CLEAN-5 AC5
 	}
 }
 
-func TestScanRenderSorted(t *testing.T) { // CV-SCAN-2 AC1
+// CV-QA-7: was TestScanRenderSorted.
+func TestScan_RenderSorted(t *testing.T) { // CV-SCAN-2 AC1
 	_, rules := testRules(t)
 	items := clScanItems(rules, false, nil)
 	clPlan(items, clEnv{Running: map[string]bool{"cvtest-running.exe": true}})

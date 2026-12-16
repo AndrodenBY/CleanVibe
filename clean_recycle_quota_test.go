@@ -23,7 +23,8 @@ func fakeCap(t *testing.T, capacity, used int64, err error) {
 	t.Cleanup(func() { recycleCapFn = old })
 }
 
-func TestRecycleGuard(t *testing.T) {
+// CV-QA-7: was TestRecycleGuard.
+func TestClean_RecycleGuard(t *testing.T) {
 	items := func(sizes ...int64) []clBatched {
 		var r []clBatched
 		for i, s := range sizes {
@@ -76,7 +77,8 @@ func TestRecycleGuard(t *testing.T) {
 	})
 }
 
-func TestCleanFlushSkipsTooBig(t *testing.T) { // AC1 + AC4 through flush
+// CV-QA-7: was TestCleanFlushSkipsTooBig.
+func TestClean_FlushSkipsTooBig(t *testing.T) { // AC1 + AC4 through flush
 	calls := clFakeRecycle(t, nil)
 	fakeCap(t, 100, 0, nil)
 	o := &clOpts{Recycle: true}
@@ -91,7 +93,8 @@ func TestCleanFlushSkipsTooBig(t *testing.T) { // AC1 + AC4 through flush
 	}
 }
 
-func TestCleanFlushFailsClosed(t *testing.T) { // AC3
+// CV-QA-7: was TestCleanFlushFailsClosed.
+func TestClean_FlushFailsClosed(t *testing.T) { // AC3
 	calls := clFakeRecycle(t, nil)
 	fakeCap(t, 0, 0, errors.New("no registry"))
 	o := &clOpts{Recycle: true}
@@ -103,7 +106,8 @@ func TestCleanFlushFailsClosed(t *testing.T) { // AC3
 	}
 }
 
-func TestOrphansCleanQuotaLines(t *testing.T) {
+// CV-QA-7: was TestOrphansCleanQuotaLines.
+func TestClean_OrphansCleanQuotaLines(t *testing.T) {
 	cleanSetup(t)
 	d := t.TempDir()
 	if err := os.WriteFile(filepath.Join(d, "f"), make([]byte, 50), 0o644); err != nil {
@@ -142,7 +146,8 @@ func TestOrphansCleanQuotaLines(t *testing.T) {
 }
 
 // Read-only check of the real shell/registry calls on the system drive.
-func TestRecycleCapacityReal(t *testing.T) {
+// CV-QA-7: was TestRecycleCapacityReal.
+func TestClean_RecycleCapacityReal(t *testing.T) {
 	c, u, err := recycleCapacity(os.Getenv("SystemDrive"))
 	if err != nil {
 		t.Fatal(err)

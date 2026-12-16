@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-func TestSnapshot(t *testing.T) {
+// CV-QA-7: was TestSnapshot.
+func TestApps_Snapshot(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, "s.json")
 	a := []appInfo{{Name: "A", Dir: `C:\A`, Source: "registry"}, {Name: "B", Dir: `C:\B`, Source: "folder"}}
@@ -45,7 +46,8 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
-func TestParseAppsArgs(t *testing.T) {
+// CV-QA-7: was TestParseAppsArgs.
+func TestApps_ParseAppsArgs(t *testing.T) {
 	d, s, err := parseAppsArgs([]string{"--details", "--snapshot", "x.json"})
 	if err != nil || !d || s != "x.json" {
 		t.Errorf("%v %q %v", d, s, err)

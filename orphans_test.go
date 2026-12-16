@@ -21,7 +21,8 @@ func recText(r []orphanRec) string {
 	return strings.Join(s, "|")
 }
 
-func TestScoreFolder(t *testing.T) {
+// CV-QA-7: was TestScoreFolder.
+func TestOrphans_ScoreFolder(t *testing.T) {
 	now := time.Now()
 	old := now.Add(-200 * 24 * time.Hour)
 	c := newScoreCtx([]appInfo{
@@ -65,7 +66,8 @@ func TestScoreFolder(t *testing.T) {
 	}
 }
 
-func TestFindOrphans(t *testing.T) {
+// CV-QA-7: was TestFindOrphans.
+func TestOrphans_FindOrphans(t *testing.T) {
 	root := t.TempDir()
 	local, roaming := filepath.Join(root, "Local"), filepath.Join(root, "Roaming")
 	oldT := time.Now().Add(-300 * 24 * time.Hour)
@@ -112,7 +114,8 @@ func TestFindOrphans(t *testing.T) {
 	}
 }
 
-func TestParseOrphanArgs(t *testing.T) {
+// CV-QA-7: was TestParseOrphanArgs.
+func TestOrphans_ParseOrphanArgs(t *testing.T) {
 	if m, s, err := parseOrphanArgs([]string{"--min", "good", "--snapshot", "s.json"}); err != nil || m != lvGood || s != "s.json" {
 		t.Errorf("%d %q %v", m, s, err)
 	}
@@ -130,7 +133,8 @@ func TestParseOrphanArgs(t *testing.T) {
 
 func recWhy(r []orphanRec, sub string) bool { return strings.Contains(recText(r), sub) }
 
-func TestScoreRules(t *testing.T) {
+// CV-QA-7: was TestScoreRules.
+func TestOrphans_ScoreRules(t *testing.T) {
 	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	c := newScoreCtx([]appInfo{
 		{Name: "Big Editor Pro", Publisher: "Pubco", Dir: `C:\PF\Big Editor Pro`, Exes: []string{"bigeditor.exe"}},
@@ -242,7 +246,8 @@ func setupTree(t *testing.T) (root, local, roaming string, now time.Time) {
 	return
 }
 
-func TestOrphansCmdLevelsAndSafety(t *testing.T) {
+// CV-QA-7: was TestOrphansCmdLevelsAndSafety.
+func TestOrphans_CmdLevelsAndSafety(t *testing.T) {
 	oldI := installedAppsFn
 	t.Cleanup(func() { installedAppsFn = oldI })
 	installedAppsFn = func() []appInfo { return []appInfo{{Name: "Unrelated", Dir: `C:\PF\Unrelated`}} }
@@ -323,7 +328,8 @@ func TestOrphansCmdLevelsAndSafety(t *testing.T) {
 	})
 }
 
-func TestVendorFolders(t *testing.T) { // P14, N1 (children of denied folders)
+// CV-QA-7: was TestVendorFolders.
+func TestOrphans_VendorFolders(t *testing.T) { // P14, N1 (children of denied folders)
 	root := t.TempDir()
 	local := filepath.Join(root, "Local")
 	ttouch(t, filepath.Join(local, "Pubco", "Leftover", "a.txt"))
@@ -344,7 +350,8 @@ func TestVendorFolders(t *testing.T) { // P14, N1 (children of denied folders)
 	}
 }
 
-func TestGatherFactsCases(t *testing.T) { // P17, N7, N8
+// CV-QA-7: was TestGatherFactsCases.
+func TestOrphans_GatherFactsCases(t *testing.T) { // P17, N7, N8
 	root := t.TempDir()
 	d := filepath.Join(root, "f")
 	twrite(t, filepath.Join(d, "Cache", "a.bin"), "12345")
@@ -397,7 +404,8 @@ func TestGatherFactsCases(t *testing.T) { // P17, N7, N8
 	})
 }
 
-func TestOrphanSnapshot(t *testing.T) {
+// CV-QA-7: was TestOrphanSnapshot.
+func TestOrphans_OrphanSnapshot(t *testing.T) {
 	now := time.Now()
 	gone := []snapEntry{{Name: "OldApp"}, {Name: "Ünï Tool 日本"}, {Name: "ab"}, {Name: "Still Here"}}
 	c := newScoreCtx([]appInfo{{Name: "Still Here", Dir: `C:\PF\Still Here`}}, gone[:3], now)
@@ -434,7 +442,8 @@ func TestOrphanSnapshot(t *testing.T) {
 	})
 }
 
-func TestOrphansCmdSnapshotEndToEnd(t *testing.T) { // P3, P4, N4, N5, N6, N8
+// CV-QA-7: was TestOrphansCmdSnapshotEndToEnd.
+func TestOrphans_CmdSnapshotEndToEnd(t *testing.T) { // P3, P4, N4, N5, N6, N8
 	oldI := installedAppsFn
 	t.Cleanup(func() { installedAppsFn = oldI })
 	root := t.TempDir()

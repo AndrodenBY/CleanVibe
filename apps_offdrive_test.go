@@ -34,7 +34,8 @@ func orphanOut(t *testing.T, local string) string {
 	return w.String()
 }
 
-func TestOffDriveAppOwnsAppData(t *testing.T) {
+// CV-QA-7: was TestOffDriveAppOwnsAppData.
+func TestApps_OffDriveAppOwnsAppData(t *testing.T) {
 	_, local := offDriveFake(t, func(d string) []rawEntry {
 		return []rawEntry{{Name: "Obsidian", InstallLocation: d}}
 	})
@@ -62,7 +63,8 @@ func TestOffDriveAppOwnsAppData(t *testing.T) {
 	})
 }
 
-func TestOffDriveAppsBadEntries(t *testing.T) { // AC4
+// CV-QA-7: was TestOffDriveAppsBadEntries.
+func TestApps_OffDriveAppsBadEntries(t *testing.T) { // AC4
 	offDriveFake(t, func(d string) []rawEntry {
 		return []rawEntry{
 			{}, {Name: "NoFolder"}, {Name: "", InstallLocation: d},

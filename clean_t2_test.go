@@ -16,7 +16,8 @@ import (
 	"time"
 )
 
-func TestCleanT2_ParseRules(t *testing.T) {
+// CV-QA-7: was TestCleanT2_ParseRules.
+func TestClean_T2_ParseRules(t *testing.T) {
 	ok := func(name, js string, n int) {
 		pos(t, name+" => parsed", func(t *testing.T) {
 			rs, err := clParseRules([]byte(js))
@@ -58,7 +59,8 @@ func TestCleanT2_ParseRules(t *testing.T) {
 	bad("one bad rule among good ones rejects the file", `[{"id":"a","name":"A","kind":"dir","paths":["x"]},{"id":"b","name":"B","kind":"nope","paths":["x"]}]`, `"b"`)
 }
 
-func TestCleanT2_Expand(t *testing.T) {
+// CV-QA-7: was TestCleanT2_Expand.
+func TestClean_T2_Expand(t *testing.T) {
 	t.Setenv("CVA", `C:\a`)
 	t.Setenv("CVB", `D:\b c`)
 	t.Setenv("CVEMPTY", "")
@@ -89,7 +91,8 @@ func TestCleanT2_Expand(t *testing.T) {
 	}
 }
 
-func TestCleanT2_Units(t *testing.T) {
+// CV-QA-7: was TestCleanT2_Units.
+func TestClean_T2_Units(t *testing.T) {
 	root := t.TempDir()
 	for _, d := range []string{`UD\Default\Cache`, `UD\Profile 1\Cache`, `UD\Profile 2\Cache`, `UD\Profile 3\Other`, `sp ace\ünï\Cache`} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
@@ -154,7 +157,8 @@ func TestCleanT2_Units(t *testing.T) {
 	})
 }
 
-func TestCleanT2_MergeAndUserFile(t *testing.T) {
+// CV-QA-7: was TestCleanT2_MergeAndUserFile.
+func TestClean_T2_MergeAndUserFile(t *testing.T) {
 	mk := func(js string) []clRule {
 		r, err := clParseRules([]byte(js))
 		if err != nil {
@@ -232,7 +236,8 @@ func TestCleanT2_MergeAndUserFile(t *testing.T) {
 	})
 }
 
-func TestCleanT3_PlanRunning(t *testing.T) {
+// CV-QA-7: was TestCleanT3_PlanRunning.
+func TestClean_T3_PlanRunning(t *testing.T) {
 	mk := func(exes ...string) *clItem { return &clItem{Name: "N", Exes: exes} }
 	run := func(it *clItem, env clEnv) string { clPlan([]*clItem{it}, env); return it.Skip }
 	running := map[string]bool{"foo.exe": true, "bar.exe": true}
@@ -325,7 +330,8 @@ func TestCleanT3_PlanRunning(t *testing.T) {
 	})
 }
 
-func TestCleanT4_ErrorClassAndStats(t *testing.T) {
+// CV-QA-7: was TestCleanT4_ErrorClassAndStats.
+func TestClean_T4_ErrorClassAndStats(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		err    error
@@ -385,7 +391,8 @@ func TestCleanT4_ErrorClassAndStats(t *testing.T) {
 	})
 }
 
-func TestCleanT4_LockedAndFreed(t *testing.T) {
+// CV-QA-7: was TestCleanT4_LockedAndFreed.
+func TestClean_T4_LockedAndFreed(t *testing.T) {
 	pos(t, "3 files => freed is the sum, deleted=3, locked=0", func(t *testing.T) {
 		d := filepath.Join(t.TempDir(), "d")
 		clWrite(t, filepath.Join(d, "a"), "12345")
@@ -454,7 +461,8 @@ func TestCleanT4_LockedAndFreed(t *testing.T) {
 	})
 }
 
-func TestCleanT6_AgeAndReuse(t *testing.T) {
+// CV-QA-7: was TestCleanT6_AgeAndReuse.
+func TestClean_T6_AgeAndReuse(t *testing.T) {
 	setAge := func(p string, age time.Duration) {
 		tm := time.Now().Add(-age)
 		os.Chtimes(p, tm, tm)

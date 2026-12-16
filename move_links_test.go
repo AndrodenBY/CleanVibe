@@ -21,14 +21,16 @@ func linkedApp(t *testing.T) string {
 	return src
 }
 
-func TestHardLinksCounted(t *testing.T) {
+// CV-QA-7: was TestHardLinksCounted.
+func TestMove_HardLinksCounted(t *testing.T) {
 	linked, extra, unknown := hardLinks(linkedApp(t))
 	if linked != 2 || extra != 5000 || unknown != 0 {
 		t.Fatalf("got linked=%d extra=%d unknown=%d", linked, extra, unknown)
 	}
 }
 
-func TestHardLinksNoneIsSilent(t *testing.T) {
+// CV-QA-7: was TestHardLinksNoneIsSilent.
+func TestMove_HardLinksNoneIsSilent(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "app")
 	mkApp(t, src)
 	if l, e, u := hardLinks(src); l != 0 || e != 0 || u != 0 {
@@ -43,7 +45,8 @@ func TestHardLinksNoneIsSilent(t *testing.T) {
 	}
 }
 
-func TestMoveWarnsAboutHardLinks(t *testing.T) {
+// CV-QA-7: was TestMoveWarnsAboutHardLinks.
+func TestMove_WarnsAboutHardLinks(t *testing.T) {
 	src := linkedApp(t)
 	isolate(t)
 	crossVol(t)
@@ -54,7 +57,8 @@ func TestMoveWarnsAboutHardLinks(t *testing.T) {
 	}
 }
 
-func TestHardLinkExtraInSpaceCheck(t *testing.T) {
+// CV-QA-7: was TestHardLinkExtraInSpaceCheck.
+func TestMove_HardLinkExtraInSpaceCheck(t *testing.T) {
 	src := linkedApp(t)
 	isolate(t)
 	crossVol(t)
@@ -65,7 +69,8 @@ func TestHardLinkExtraInSpaceCheck(t *testing.T) {
 	}
 }
 
-func TestHardLinkProbeFailureDoesNotBlock(t *testing.T) {
+// CV-QA-7: was TestHardLinkProbeFailureDoesNotBlock.
+func TestMove_HardLinkProbeFailureDoesNotBlock(t *testing.T) {
 	src := linkedApp(t)
 	old := fileLinks
 	defer func() { fileLinks = old }()

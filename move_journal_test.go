@@ -24,7 +24,8 @@ func rec(src, dst, state string, same bool) *record {
 	return r
 }
 
-func TestT4_P1_SaveInsertAndReplace(t *testing.T) {
+// CV-QA-7: was TestT4_P1_SaveInsertAndReplace.
+func TestMove_T4_P1_SaveInsertAndReplace(t *testing.T) {
 	isolate(t)
 	r := newRecord(`C:\a`, `D:\a`, false)
 	if err := r.save(); err != nil {
@@ -39,14 +40,16 @@ func TestT4_P1_SaveInsertAndReplace(t *testing.T) {
 	}
 }
 
-func TestT4_P2_LoadMissingJournal(t *testing.T) {
+// CV-QA-7: was TestT4_P2_LoadMissingJournal.
+func TestMove_T4_P2_LoadMissingJournal(t *testing.T) {
 	isolate(t)
 	if rs, err := loadJournal(); rs != nil || err != nil {
 		t.Fatalf("%v %v", rs, err)
 	}
 }
 
-func TestT4_P3_SaveCreatesFolderNoTmpLeft(t *testing.T) {
+// CV-QA-7: was TestT4_P3_SaveCreatesFolderNoTmpLeft.
+func TestMove_T4_P3_SaveCreatesFolderNoTmpLeft(t *testing.T) {
 	isolate(t)
 	p := filepath.Join(t.TempDir(), "x", "y", "moves.json")
 	journalPath = func() string { return p }
@@ -58,7 +61,8 @@ func TestT4_P3_SaveCreatesFolderNoTmpLeft(t *testing.T) {
 	}
 }
 
-func TestT4_P4_CrossMoveRecordsDone(t *testing.T) {
+// CV-QA-7: was TestT4_P4_CrossMoveRecordsDone.
+func TestMove_T4_P4_CrossMoveRecordsDone(t *testing.T) {
 	up := isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -79,7 +83,8 @@ func TestT4_P4_CrossMoveRecordsDone(t *testing.T) {
 	}
 }
 
-func TestT4_P5_CrossMoveUndoRoundTrip(t *testing.T) {
+// CV-QA-7: was TestT4_P5_CrossMoveUndoRoundTrip.
+func TestMove_T4_P5_CrossMoveUndoRoundTrip(t *testing.T) {
 	up := isolate(t)
 	crossVol(t)
 	root, src, dst := plan(t)
@@ -104,7 +109,8 @@ func TestT4_P5_CrossMoveUndoRoundTrip(t *testing.T) {
 	}
 }
 
-func TestT4_P6_UndoNoArgsListsRecords(t *testing.T) {
+// CV-QA-7: was TestT4_P6_UndoNoArgsListsRecords.
+func TestMove_T4_P6_UndoNoArgsListsRecords(t *testing.T) {
 	isolate(t)
 	a, b := newRecord(`C:\one`, `D:\one`, false), newRecord(`C:\two`, `D:\two`, false)
 	b.ID += "x"
@@ -119,7 +125,8 @@ func TestT4_P6_UndoNoArgsListsRecords(t *testing.T) {
 	contains(t, out, `C:\one`, `C:\two`, stDone, stUndone)
 }
 
-func TestT4_P7_RecoverCopying(t *testing.T) {
+// CV-QA-7: was TestT4_P7_RecoverCopying.
+func TestMove_T4_P7_RecoverCopying(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(filepath.Join(dst, "part"), 0o755)
@@ -127,7 +134,8 @@ func TestT4_P7_RecoverCopying(t *testing.T) {
 	recoverAndCheckRolledBack(t, src, dst)
 }
 
-func TestT4_P8_RecoverCopied(t *testing.T) {
+// CV-QA-7: was TestT4_P8_RecoverCopied.
+func TestMove_T4_P8_RecoverCopied(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	mkApp(t, dst)
@@ -145,7 +153,8 @@ func recoverAndCheckRolledBack(t *testing.T, src, dst string) {
 	}
 }
 
-func TestT4_P9_RecoverRenamed(t *testing.T) {
+// CV-QA-7: was TestT4_P9_RecoverRenamed.
+func TestMove_T4_P9_RecoverRenamed(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
@@ -158,7 +167,8 @@ func TestT4_P9_RecoverRenamed(t *testing.T) {
 	}
 }
 
-func TestT4_P10_RecoverRenamedEmptyDirLeft(t *testing.T) {
+// CV-QA-7: was TestT4_P10_RecoverRenamedEmptyDirLeft.
+func TestMove_T4_P10_RecoverRenamedEmptyDirLeft(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
@@ -169,7 +179,8 @@ func TestT4_P10_RecoverRenamedEmptyDirLeft(t *testing.T) {
 	recoverAndCheckRolledBack(t, src, dst)
 }
 
-func TestT4_P11_RecoverLinkedFinishes(t *testing.T) {
+// CV-QA-7: was TestT4_P11_RecoverLinkedFinishes.
+func TestMove_T4_P11_RecoverLinkedFinishes(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
@@ -187,7 +198,8 @@ func TestT4_P11_RecoverLinkedFinishes(t *testing.T) {
 	}
 }
 
-func TestT4_P12_RecoverLinkedNoJunctionRollsBack(t *testing.T) {
+// CV-QA-7: was TestT4_P12_RecoverLinkedNoJunctionRollsBack.
+func TestMove_T4_P12_RecoverLinkedNoJunctionRollsBack(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
@@ -197,7 +209,8 @@ func TestT4_P12_RecoverLinkedNoJunctionRollsBack(t *testing.T) {
 	recoverAndCheckRolledBack(t, src, dst)
 }
 
-func TestT4_P13_RecoverSkipsFinalRecords(t *testing.T) {
+// CV-QA-7: was TestT4_P13_RecoverSkipsFinalRecords.
+func TestMove_T4_P13_RecoverSkipsFinalRecords(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	for i, st := range []string{stDone, stUndone, stRolledBack} {
@@ -218,7 +231,8 @@ func TestT4_P13_RecoverSkipsFinalRecords(t *testing.T) {
 	}
 }
 
-func TestT4_P14_MoveUndoMoveUndo(t *testing.T) {
+// CV-QA-7: was TestT4_P14_MoveUndoMoveUndo.
+func TestMove_T4_P14_MoveUndoMoveUndo(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	root, src, dst := plan(t)
@@ -241,7 +255,8 @@ func TestT4_P14_MoveUndoMoveUndo(t *testing.T) {
 	}
 }
 
-func TestT4_P15_FindInstallLocationsMatching(t *testing.T) {
+// CV-QA-7: was TestT4_P15_FindInstallLocationsMatching.
+func TestMove_T4_P15_FindInstallLocationsMatching(t *testing.T) {
 	up := isolate(t)
 	registerApp(t, up, strings.ToUpper(`C:\Some App\`)+`\`)
 	if got := findInstallLocations(`c:\some app`); len(got) != 1 || got[0].Hive != "HKCU" || got[0].Key != up+`\App` {
@@ -249,7 +264,8 @@ func TestT4_P15_FindInstallLocationsMatching(t *testing.T) {
 	}
 }
 
-func TestT4_P16_FinishMoveTwice(t *testing.T) {
+// CV-QA-7: was TestT4_P16_FinishMoveTwice.
+func TestMove_T4_P16_FinishMoveTwice(t *testing.T) {
 	up := isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
@@ -265,13 +281,15 @@ func TestT4_P16_FinishMoveTwice(t *testing.T) {
 	}
 }
 
-func TestT4_P17_PidAliveSelf(t *testing.T) {
+// CV-QA-7: was TestT4_P17_PidAliveSelf.
+func TestMove_T4_P17_PidAliveSelf(t *testing.T) {
 	if !pidAlive(os.Getpid()) {
 		t.Fatal("own pid must be alive")
 	}
 }
 
-func TestT4_P18_RegRestoreOnlyIfStillDst(t *testing.T) {
+// CV-QA-7: was TestT4_P18_RegRestoreOnlyIfStillDst.
+func TestMove_T4_P18_RegRestoreOnlyIfStillDst(t *testing.T) {
 	up := isolate(t)
 	registerApp(t, up, `D:\dst`)
 	r := &record{Dst: `D:\dst`, Reg: []regChange{{"HKCU", up + `\App`, `C:\src`}}}
@@ -283,7 +301,8 @@ func TestT4_P18_RegRestoreOnlyIfStillDst(t *testing.T) {
 	}
 }
 
-func TestT4_P19_MoveNoRegistryEntry(t *testing.T) {
+// CV-QA-7: was TestT4_P19_MoveNoRegistryEntry.
+func TestMove_T4_P19_MoveNoRegistryEntry(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	if err := move(src, dst); err != nil {
@@ -294,7 +313,8 @@ func TestT4_P19_MoveNoRegistryEntry(t *testing.T) {
 	}
 }
 
-func TestT4_P20_ReadOnlyFilesMoveAndUndo(t *testing.T) {
+// CV-QA-7: was TestT4_P20_ReadOnlyFilesMoveAndUndo.
+func TestMove_T4_P20_ReadOnlyFilesMoveAndUndo(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	root, src, dst := plan(t)
@@ -324,7 +344,8 @@ func TestT4_P20_ReadOnlyFilesMoveAndUndo(t *testing.T) {
 
 // ---- negative ----
 
-func TestT4_N1_UndoNoJournal(t *testing.T) {
+// CV-QA-7: was TestT4_N1_UndoNoJournal.
+func TestMove_T4_N1_UndoNoJournal(t *testing.T) {
 	isolate(t)
 	err := undo([]string{filepath.Join(t.TempDir(), "app")})
 	if err == nil || !strings.Contains(err.Error(), "no finished move") {
@@ -335,7 +356,8 @@ func TestT4_N1_UndoNoJournal(t *testing.T) {
 	}
 }
 
-func TestT4_N2_UndoUnknownPath(t *testing.T) {
+// CV-QA-7: was TestT4_N2_UndoUnknownPath.
+func TestMove_T4_N2_UndoUnknownPath(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	if err := move(src, dst); err != nil {
@@ -351,7 +373,8 @@ func TestT4_N2_UndoUnknownPath(t *testing.T) {
 	}
 }
 
-func TestT4_N3_UndoTwice(t *testing.T) {
+// CV-QA-7: was TestT4_N3_UndoTwice.
+func TestMove_T4_N3_UndoTwice(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	move(src, dst)
@@ -366,7 +389,8 @@ func TestT4_N3_UndoTwice(t *testing.T) {
 	}
 }
 
-func TestT4_N4_UndoNotJunction(t *testing.T) {
+// CV-QA-7: was TestT4_N4_UndoNotJunction.
+func TestMove_T4_N4_UndoNotJunction(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	mkApp(t, dst)
@@ -381,7 +405,8 @@ func TestT4_N4_UndoNotJunction(t *testing.T) {
 	}
 }
 
-func TestT4_N5_UndoTargetMissing(t *testing.T) {
+// CV-QA-7: was TestT4_N5_UndoTargetMissing.
+func TestMove_T4_N5_UndoTargetMissing(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	move(src, dst)
@@ -395,7 +420,8 @@ func TestT4_N5_UndoTargetMissing(t *testing.T) {
 	}
 }
 
-func TestT4_N6_UndoNoSpace(t *testing.T) {
+// CV-QA-7: was TestT4_N6_UndoNoSpace.
+func TestMove_T4_N6_UndoNoSpace(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -411,14 +437,16 @@ func TestT4_N6_UndoNoSpace(t *testing.T) {
 	}
 }
 
-func TestT4_N7_UndoTooManyArgs(t *testing.T) {
+// CV-QA-7: was TestT4_N7_UndoTooManyArgs.
+func TestMove_T4_N7_UndoTooManyArgs(t *testing.T) {
 	isolate(t)
 	if err := undo([]string{"a", "b"}); err == nil || !strings.Contains(err.Error(), "usage") {
 		t.Fatalf("got %v", err)
 	}
 }
 
-func TestT4_N8_UndoCopyBackFailsRelinks(t *testing.T) {
+// CV-QA-7: was TestT4_N8_UndoCopyBackFailsRelinks.
+func TestMove_T4_N8_UndoCopyBackFailsRelinks(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -437,7 +465,8 @@ func TestT4_N8_UndoCopyBackFailsRelinks(t *testing.T) {
 	}
 }
 
-func TestT4_N9_UndoCopyBackAndRelinkFail(t *testing.T) {
+// CV-QA-7: was TestT4_N9_UndoCopyBackAndRelinkFail.
+func TestMove_T4_N9_UndoCopyBackAndRelinkFail(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -456,7 +485,8 @@ func TestT4_N9_UndoCopyBackAndRelinkFail(t *testing.T) {
 	}
 }
 
-func TestT4_N10_DamagedJournal(t *testing.T) {
+// CV-QA-7: was TestT4_N10_DamagedJournal.
+func TestMove_T4_N10_DamagedJournal(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(filepath.Dir(journalPath()), 0o755)
@@ -475,7 +505,8 @@ func TestT4_N10_DamagedJournal(t *testing.T) {
 	}
 }
 
-func TestT4_N11_JournalNotWritable(t *testing.T) {
+// CV-QA-7: was TestT4_N11_JournalNotWritable.
+func TestMove_T4_N11_JournalNotWritable(t *testing.T) {
 	isolate(t)
 	root, src, dst := plan(t)
 	blocker := filepath.Join(root, "file")
@@ -495,7 +526,8 @@ func TestT4_N11_JournalNotWritable(t *testing.T) {
 	}
 }
 
-func TestT4_N12_RecoverImpossibleStaysOpen(t *testing.T) {
+// CV-QA-7: was TestT4_N12_RecoverImpossibleStaysOpen.
+func TestMove_T4_N12_RecoverImpossibleStaysOpen(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	rec(filepath.Join(root, "s"), filepath.Join(root, "d"), stRenamed, false).save()
@@ -510,7 +542,8 @@ func TestT4_N12_RecoverImpossibleStaysOpen(t *testing.T) {
 	}
 }
 
-func TestT4_N13_RecoverJunctionInRenamedStateFinishes(t *testing.T) {
+// CV-QA-7: was TestT4_N13_RecoverJunctionInRenamedStateFinishes.
+func TestMove_T4_N13_RecoverJunctionInRenamedStateFinishes(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.Rename(src, src+".cleanvibe-old")
@@ -524,7 +557,8 @@ func TestT4_N13_RecoverJunctionInRenamedStateFinishes(t *testing.T) {
 	}
 }
 
-func TestT4_N14_RecoverSkipsLiveProcess(t *testing.T) {
+// CV-QA-7: was TestT4_N14_RecoverSkipsLiveProcess.
+func TestMove_T4_N14_RecoverSkipsLiveProcess(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(filepath.Join(dst, "part"), 0o755)
@@ -540,7 +574,8 @@ func TestT4_N14_RecoverSkipsLiveProcess(t *testing.T) {
 	}
 }
 
-func TestT4_N15_RegRestoreSkipsChangedValue(t *testing.T) {
+// CV-QA-7: was TestT4_N15_RegRestoreSkipsChangedValue.
+func TestMove_T4_N15_RegRestoreSkipsChangedValue(t *testing.T) {
 	up := isolate(t)
 	registerApp(t, up, `E:\user\changed`)
 	r := &record{Dst: `D:\dst`, Reg: []regChange{{"HKCU", up + `\App`, `C:\src`}}}
@@ -550,7 +585,8 @@ func TestT4_N15_RegRestoreSkipsChangedValue(t *testing.T) {
 	}
 }
 
-func TestT4_N16_RegRestoreMissingKey(t *testing.T) {
+// CV-QA-7: was TestT4_N16_RegRestoreMissingKey.
+func TestMove_T4_N16_RegRestoreMissingKey(t *testing.T) {
 	isolate(t)
 	r := &record{Dst: `D:\dst`, Reg: []regChange{{"HKCU", `Software\CleanVibeTest-nokey\Uninstall\App`, `C:\src`}}}
 	if w := regRestore(r); len(w) != 0 {
@@ -558,14 +594,16 @@ func TestT4_N16_RegRestoreMissingKey(t *testing.T) {
 	}
 }
 
-func TestT4_N17_SetInstallLocationMissingKey(t *testing.T) {
+// CV-QA-7: was TestT4_N17_SetInstallLocationMissingKey.
+func TestMove_T4_N17_SetInstallLocationMissingKey(t *testing.T) {
 	isolate(t)
 	if err := setInstallLocation(regChange{"HKCU", `Software\CleanVibeTest-nokey\App`, ""}, "x"); err == nil {
 		t.Fatal("expected error")
 	}
 }
 
-func TestT4_N18_SetStateSaveFailureIsWarning(t *testing.T) {
+// CV-QA-7: was TestT4_N18_SetStateSaveFailureIsWarning.
+func TestMove_T4_N18_SetStateSaveFailureIsWarning(t *testing.T) {
 	isolate(t)
 	blocker := filepath.Join(t.TempDir(), "file")
 	os.WriteFile(blocker, nil, 0o644)
@@ -578,7 +616,8 @@ func TestT4_N18_SetStateSaveFailureIsWarning(t *testing.T) {
 	}
 }
 
-func TestT4_N19_CrossRenameFailsRollsBack(t *testing.T) {
+// CV-QA-7: was TestT4_N19_CrossRenameFailsRollsBack.
+func TestMove_T4_N19_CrossRenameFailsRollsBack(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -592,7 +631,8 @@ func TestT4_N19_CrossRenameFailsRollsBack(t *testing.T) {
 	}
 }
 
-func TestT4_N20_CrossJunctionFailsRollsBack(t *testing.T) {
+// CV-QA-7: was TestT4_N20_CrossJunctionFailsRollsBack.
+func TestMove_T4_N20_CrossJunctionFailsRollsBack(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -606,7 +646,8 @@ func TestT4_N20_CrossJunctionFailsRollsBack(t *testing.T) {
 	}
 }
 
-func TestT4_N21_PidAliveExited(t *testing.T) {
+// CV-QA-7: was TestT4_N21_PidAliveExited.
+func TestMove_T4_N21_PidAliveExited(t *testing.T) {
 	cmd := exec.Command("cmd", "/c", "exit 0")
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
@@ -616,7 +657,8 @@ func TestT4_N21_PidAliveExited(t *testing.T) {
 	}
 }
 
-func TestT4_N22_RegistryNonMatchingIgnored(t *testing.T) {
+// CV-QA-7: was TestT4_N22_RegistryNonMatchingIgnored.
+func TestMove_T4_N22_RegistryNonMatchingIgnored(t *testing.T) {
 	up := isolate(t)
 	_, src, dst := plan(t)
 	registerApp(t, up, `X:\somewhere\else`)

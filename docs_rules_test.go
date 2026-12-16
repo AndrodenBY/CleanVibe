@@ -22,7 +22,8 @@ func docBlocks(t *testing.T, file, tag string) []string {
 	return out
 }
 
-func TestDocRulesExamples(t *testing.T) { // CV-DOC-3 AC1, AC2, AC4
+// CV-QA-7: was TestDocRulesExamples.
+func TestRules_DocRulesExamples(t *testing.T) { // CV-DOC-3 AC1, AC2, AC4
 	good := docBlocks(t, "docs/rules.md", "json rules")
 	bad := docBlocks(t, "docs/rules.md", "json invalid")
 	if len(good) < 3 || len(bad) < 3 {

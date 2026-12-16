@@ -25,7 +25,8 @@ func fakeLnk(base, suffix string) []byte {
 	return append(hdr, li...)
 }
 
-func TestParseLnk(t *testing.T) {
+// CV-QA-7: was TestParseLnk.
+func TestApps_ParseLnk(t *testing.T) {
 	if got := parseLnk(fakeLnk(`C:\Apps\X`, `\x.exe`)); got != `C:\Apps\X\x.exe` { // AC3
 		t.Errorf("got %q", got)
 	}
@@ -36,7 +37,8 @@ func TestParseLnk(t *testing.T) {
 	}
 }
 
-func TestAttachRelated(t *testing.T) {
+// CV-QA-7: was TestAttachRelated.
+func TestApps_AttachRelated(t *testing.T) {
 	list := []appInfo{{Name: "X", Dir: `C:\Apps\X`}, {Name: "Y", Dir: `C:\Apps\Y`}}
 	attachRelated(list, []relRec{
 		{"service", "xsvc", `C:\Apps\X\svc.exe`},   // AC1

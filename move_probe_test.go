@@ -12,7 +12,8 @@ import (
 // CV-MOVE-18: probe the rename before the copy.
 
 // AC1: a file held open stops the move before the copy.
-func TestProbe_N1_OpenFileStopsBeforeCopy(t *testing.T) {
+// CV-QA-7: was TestProbe_N1_OpenFileStopsBeforeCopy.
+func TestMove_Probe_N1_OpenFileStopsBeforeCopy(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	fakeFree(t, 1<<40)
@@ -28,7 +29,8 @@ func TestProbe_N1_OpenFileStopsBeforeCopy(t *testing.T) {
 }
 
 // AC2: no open file: the name is the same after the probe and the move continues.
-func TestProbe_P1_NoLockKeepsNameAndMoves(t *testing.T) {
+// CV-QA-7: was TestProbe_P1_NoLockKeepsNameAndMoves.
+func TestMove_Probe_P1_NoLockKeepsNameAndMoves(t *testing.T) {
 	isolate(t)
 	_, src, _ := plan(t)
 	if err := probeRename(src); err != nil || !intact(src) || exists(src+probeSuffix) {
@@ -46,7 +48,8 @@ func TestProbe_P1_NoLockKeepsNameAndMoves(t *testing.T) {
 }
 
 // AC3 (unit): a record left in "copying" with the folder at the probe name is renamed back.
-func TestProbe_P2_RecoveryRenamesHalfProbeBack(t *testing.T) {
+// CV-QA-7: was TestProbe_P2_RecoveryRenamesHalfProbeBack.
+func TestMove_Probe_P2_RecoveryRenamesHalfProbeBack(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	if err := os.Rename(src, src+probeSuffix); err != nil {
@@ -62,7 +65,8 @@ func TestProbe_P2_RecoveryRenamesHalfProbeBack(t *testing.T) {
 }
 
 // AC3 (negative): the probe name is not touched when the source is still in place.
-func TestProbe_N2_RecoveryLeavesProbeNameAloneWhenSourceExists(t *testing.T) {
+// CV-QA-7: was TestProbe_N2_RecoveryLeavesProbeNameAloneWhenSourceExists.
+func TestMove_Probe_N2_RecoveryLeavesProbeNameAloneWhenSourceExists(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(src+probeSuffix, 0o755)

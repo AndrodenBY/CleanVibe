@@ -21,7 +21,8 @@ func ownerRender(its []*clItem) string {
 	return b.String()
 }
 
-func TestScanOwner(t *testing.T) { // CV-SCAN-3
+// CV-QA-7: was TestScanOwner.
+func TestScan_Owner(t *testing.T) { // CV-SCAN-3
 	t.Run("AC1 owned detected folder shows app", func(t *testing.T) {
 		it := &clItem{Name: `C:\x\Foo\Cache`, Kind: "detected", Paths: []string{`C:\x\Foo\Cache`}}
 		it.Size = 10

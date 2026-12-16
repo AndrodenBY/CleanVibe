@@ -11,7 +11,8 @@ import (
 
 func sorted(s []string) []string { sort.Strings(s); return s }
 
-func TestVDFCases(t *testing.T) {
+// CV-QA-7: was TestVDFCases.
+func TestApps_VDFCases(t *testing.T) {
 	cases := []struct {
 		id, text string
 		want     []string
@@ -41,7 +42,8 @@ func TestVDFCases(t *testing.T) {
 	}
 }
 
-func TestACFCases(t *testing.T) {
+// CV-QA-7: was TestACFCases.
+func TestApps_ACFCases(t *testing.T) {
 	good := func(extra string) string {
 		return `"AppState" { "appid" "1" "name" "Gäme \"Ünï\"" "installdir" "Dir X" ` + extra + ` }`
 	}
@@ -81,7 +83,8 @@ func TestACFCases(t *testing.T) {
 
 func esc(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }
 
-func TestSteamGamesCases(t *testing.T) {
+// CV-QA-7: was TestSteamGamesCases.
+func TestApps_SteamGamesCases(t *testing.T) {
 	root := t.TempDir()
 	sc := tscope(root)
 	main := filepath.Join(root, "Steam")

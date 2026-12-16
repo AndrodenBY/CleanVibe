@@ -28,7 +28,8 @@ func short8(t *testing.T, p string) string {
 	return s
 }
 
-func TestMove10_AC1_ShortProgramFilesRefused(t *testing.T) {
+// CV-QA-7: was TestMove10_AC1_ShortProgramFilesRefused.
+func TestMove_10_AC1_ShortProgramFilesRefused(t *testing.T) {
 	pf := os.Getenv("ProgramFiles")
 	err := pathRules(short8(t, pf), `D:\x`)
 	if err == nil || !strings.Contains(err.Error(), "itself") {
@@ -36,7 +37,8 @@ func TestMove10_AC1_ShortProgramFilesRefused(t *testing.T) {
 	}
 }
 
-func TestMove10_AC1_ShortWindirRefused(t *testing.T) {
+// CV-QA-7: was TestMove10_AC1_ShortWindirRefused.
+func TestMove_10_AC1_ShortWindirRefused(t *testing.T) {
 	win := os.Getenv("WINDIR")
 	ents, _ := os.ReadDir(win)
 	for _, e := range ents {
@@ -56,7 +58,8 @@ func TestMove10_AC1_ShortWindirRefused(t *testing.T) {
 	t.Skip("no 8.3 name under WINDIR")
 }
 
-func TestMove10_AC2_ExtendedPrefixRefused(t *testing.T) {
+// CV-QA-7: was TestMove10_AC2_ExtendedPrefixRefused.
+func TestMove_10_AC2_ExtendedPrefixRefused(t *testing.T) {
 	win := os.Getenv("WINDIR")
 	for _, p := range []string{`\\?\` + win, `\\?\` + win + `\System32`} {
 		if err := pathRules(p, `D:\x`); err == nil || !strings.Contains(err.Error(), "system path") {
@@ -69,14 +72,16 @@ func TestMove10_AC2_ExtendedPrefixRefused(t *testing.T) {
 }
 
 // AC2 negative: the prefix alone does not block a normal folder.
-func TestMove10_AC2_ExtendedPrefixNormalAllowed(t *testing.T) {
+// CV-QA-7: was TestMove10_AC2_ExtendedPrefixNormalAllowed.
+func TestMove_10_AC2_ExtendedPrefixNormalAllowed(t *testing.T) {
 	root := t.TempDir()
 	if err := pathRules(`\\?\`+root, `D:\x`); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestMove10_AC1_JunctionInParentRefused(t *testing.T) {
+// CV-QA-7: was TestMove10_AC1_JunctionInParentRefused.
+func TestMove_10_AC1_JunctionInParentRefused(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "w")
 	if err := makeJunction(link, os.Getenv("WINDIR")); err != nil {
 		t.Skip(err)
@@ -86,7 +91,8 @@ func TestMove10_AC1_JunctionInParentRefused(t *testing.T) {
 	}
 }
 
-func TestMove10_AC4_TildeFolderAllowed(t *testing.T) {
+// CV-QA-7: was TestMove10_AC4_TildeFolderAllowed.
+func TestMove_10_AC4_TildeFolderAllowed(t *testing.T) {
 	root := t.TempDir()
 	app := filepath.Join(root, "My~App")
 	os.MkdirAll(app, 0o755)
@@ -98,7 +104,8 @@ func TestMove10_AC4_TildeFolderAllowed(t *testing.T) {
 	}
 }
 
-func TestMove10_AC5_UnresolvablePathRefused(t *testing.T) {
+// CV-QA-7: was TestMove10_AC5_UnresolvablePathRefused.
+func TestMove_10_AC5_UnresolvablePathRefused(t *testing.T) {
 	old := finalPathFn
 	t.Cleanup(func() { finalPathFn = old })
 	finalPathFn = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
@@ -108,7 +115,8 @@ func TestMove10_AC5_UnresolvablePathRefused(t *testing.T) {
 	}
 }
 
-func TestMove10_FinalPath_Basics(t *testing.T) {
+// CV-QA-7: was TestMove10_FinalPath_Basics.
+func TestMove_10_FinalPath_Basics(t *testing.T) {
 	root := t.TempDir()
 	got, err := finalPath(filepath.Join(root, "a", "b"))
 	if err != nil {
@@ -126,7 +134,8 @@ func TestMove10_FinalPath_Basics(t *testing.T) {
 	}
 }
 
-func TestMove10_AC3_MountPointIsOtherVolume(t *testing.T) {
+// CV-QA-7: was TestMove10_AC3_MountPointIsOtherVolume.
+func TestMove_10_AC3_MountPointIsOtherVolume(t *testing.T) {
 	old := volumeKey
 	t.Cleanup(func() { volumeKey = old })
 	volumeKey = func(p string) (string, error) { // fake: C:\mnt\data is its own volume
@@ -147,7 +156,8 @@ func TestMove10_AC3_MountPointIsOtherVolume(t *testing.T) {
 	}
 }
 
-func TestMove10_AC3_MountPointTargetChecksSpace(t *testing.T) {
+// CV-QA-7: was TestMove10_AC3_MountPointTargetChecksSpace.
+func TestMove_10_AC3_MountPointTargetChecksSpace(t *testing.T) {
 	isolate(t)
 	old := volumeKey
 	t.Cleanup(func() { volumeKey = old })

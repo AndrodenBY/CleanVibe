@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-func TestOwnerCases(t *testing.T) {
+// CV-QA-7: was TestOwnerCases.
+func TestApps_OwnerCases(t *testing.T) {
 	L, R := `C:\U\AppData\Local`, `C:\U\AppData\Roaming`
 	roots := []string{L, R}
 	ix := newOwnerIndex([]appInfo{
@@ -67,7 +68,8 @@ func TestOwnerCases(t *testing.T) {
 	})
 }
 
-func TestOwnerPackageFunc(t *testing.T) { // P12
+// CV-QA-7: was TestOwnerPackageFunc.
+func TestApps_OwnerPackageFunc(t *testing.T) { // P12
 	root := t.TempDir()
 	t.Setenv("LOCALAPPDATA", filepath.Join(root, "Local"))
 	t.Setenv("APPDATA", filepath.Join(root, "Roaming"))
@@ -95,7 +97,8 @@ func TestOwnerPackageFunc(t *testing.T) { // P12
 	}
 }
 
-func TestExeNamesEdge(t *testing.T) { // N10
+// CV-QA-7: was TestExeNamesEdge.
+func TestApps_ExeNamesEdge(t *testing.T) { // N10
 	root := t.TempDir()
 	if got := exeNames(filepath.Join(root, "missing")); len(got) != 0 {
 		t.Errorf("missing: %v", got)

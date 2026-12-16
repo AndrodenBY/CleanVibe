@@ -61,7 +61,8 @@ func clWrite(t *testing.T, p, s string) {
 func clExists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 // Records how Go treats a junction (CV-CLEAN-1 verification step).
-func TestGoJunctionBehaviour(t *testing.T) {
+// CV-QA-7: was TestGoJunctionBehaviour.
+func TestClean_GoJunctionBehaviour(t *testing.T) {
 	root := t.TempDir()
 	clWrite(t, filepath.Join(root, "target", "keep.txt"), "x")
 	clWrite(t, filepath.Join(root, "dir", "a.txt"), "x")
@@ -87,7 +88,8 @@ func TestGoJunctionBehaviour(t *testing.T) {
 	}
 }
 
-func TestEatJunctionNotFollowed(t *testing.T) { // CV-CLEAN-1 AC1
+// CV-QA-7: was TestEatJunctionNotFollowed.
+func TestClean_EatJunctionNotFollowed(t *testing.T) { // CV-CLEAN-1 AC1
 	root := t.TempDir()
 	clWrite(t, filepath.Join(root, "target", "keep.txt"), "x")
 	clWrite(t, filepath.Join(root, "dir", "a.txt"), "x")
@@ -105,7 +107,8 @@ func TestEatJunctionNotFollowed(t *testing.T) { // CV-CLEAN-1 AC1
 	}
 }
 
-func TestRootJunctionSkipped(t *testing.T) { // CV-CLEAN-1 AC2, CV-SCAN-1 AC1/AC3
+// CV-QA-7: was TestRootJunctionSkipped.
+func TestClean_RootJunctionSkipped(t *testing.T) { // CV-CLEAN-1 AC2, CV-SCAN-1 AC1/AC3
 	root := t.TempDir()
 	big := strings.Repeat("x", 1<<20)
 	clWrite(t, filepath.Join(root, "target", "big.bin"), big)
@@ -132,7 +135,8 @@ func TestRootJunctionSkipped(t *testing.T) { // CV-CLEAN-1 AC2, CV-SCAN-1 AC1/AC
 	}
 }
 
-func TestDetectSkipsJunction(t *testing.T) { // CV-SCAN-1 AC2
+// CV-QA-7: was TestDetectSkipsJunction.
+func TestClean_DetectSkipsJunction(t *testing.T) { // CV-SCAN-1 AC2
 	local := t.TempDir()
 	other := t.TempDir()
 	clWrite(t, filepath.Join(other, "Cache", "f.bin"), "12345")
@@ -149,7 +153,8 @@ func TestDetectSkipsJunction(t *testing.T) { // CV-SCAN-1 AC2
 	}
 }
 
-func TestDenied(t *testing.T) { // CV-CLEAN-1 AC3
+// CV-QA-7: was TestDenied.
+func TestClean_Denied(t *testing.T) { // CV-CLEAN-1 AC3
 	prof, win := os.Getenv("USERPROFILE"), os.Getenv("WINDIR")
 	for _, p := range []string{`C:\`, `D:\`, prof, filepath.Dir(prof), filepath.Join(prof, "Documents"), filepath.Join(prof, "Desktop"),
 		os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA"), win, filepath.Join(win, "System32"), filepath.Join(win, "System32", "drivers"),
@@ -170,7 +175,8 @@ func TestDenied(t *testing.T) { // CV-CLEAN-1 AC3
 	}
 }
 
-func TestDeniedStopsDelete(t *testing.T) {
+// CV-QA-7: was TestDeniedStopsDelete.
+func TestClean_DeniedStopsDelete(t *testing.T) {
 	root := t.TempDir()
 	clWrite(t, filepath.Join(root, "a.txt"), "x")
 	// a rule path that is a drive root or the profile must delete nothing
@@ -183,7 +189,8 @@ func TestDeniedStopsDelete(t *testing.T) {
 	}
 }
 
-func TestKeepList(t *testing.T) { // CV-CLEAN-1 AC4
+// CV-QA-7: was TestKeepList.
+func TestClean_KeepList(t *testing.T) { // CV-CLEAN-1 AC4
 	root := t.TempDir()
 	clWrite(t, filepath.Join(root, "t", "gone.txt"), "x")
 	clWrite(t, filepath.Join(root, "t", "sub", "keepme.txt"), "x")
@@ -210,7 +217,8 @@ func TestKeepList(t *testing.T) { // CV-CLEAN-1 AC4
 	}
 }
 
-func TestReadOnlyDeleted(t *testing.T) { // CV-CLEAN-1 AC5
+// CV-QA-7: was TestReadOnlyDeleted.
+func TestClean_ReadOnlyDeleted(t *testing.T) { // CV-CLEAN-1 AC5
 	root := t.TempDir()
 	f := filepath.Join(root, "d", "ro.txt")
 	clWrite(t, f, "x")
@@ -232,7 +240,8 @@ func clLock(t *testing.T, p string) {
 	t.Cleanup(func() { windows.CloseHandle(h) })
 }
 
-func TestFreedSizeAndLocked(t *testing.T) { // CV-CLEAN-4
+// CV-QA-7: was TestFreedSizeAndLocked.
+func TestClean_FreedSizeAndLocked(t *testing.T) { // CV-CLEAN-4
 	root := t.TempDir()
 	d := filepath.Join(root, "d")
 	clWrite(t, filepath.Join(d, "a"), "12345")
@@ -258,7 +267,8 @@ func TestFreedSizeAndLocked(t *testing.T) { // CV-CLEAN-4
 	}
 }
 
-func TestMinAgeAndFutureFile(t *testing.T) { // CV-CLEAN-6 AC1-AC3
+// CV-QA-7: was TestMinAgeAndFutureFile.
+func TestClean_MinAgeAndFutureFile(t *testing.T) { // CV-CLEAN-6 AC1-AC3
 	root := t.TempDir()
 	d := filepath.Join(root, "d")
 	clWrite(t, filepath.Join(d, "new"), "1234")
@@ -279,7 +289,8 @@ func TestMinAgeAndFutureFile(t *testing.T) { // CV-CLEAN-6 AC1-AC3
 	}
 }
 
-func TestWalkModeKeepsFolders(t *testing.T) {
+// CV-QA-7: was TestWalkModeKeepsFolders.
+func TestClean_WalkModeKeepsFolders(t *testing.T) {
 	d := filepath.Join(t.TempDir(), "d")
 	clWrite(t, filepath.Join(d, "s", "f"), "1")
 	it := &clItem{Paths: []string{d}, mode: "walk"}

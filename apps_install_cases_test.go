@@ -11,7 +11,8 @@ import (
 
 const tGUID = "{AAAAAAAA-1111-2222-3333-444444444444}"
 
-func TestResolveCases(t *testing.T) {
+// CV-QA-7: was TestResolveCases.
+func TestApps_ResolveCases(t *testing.T) {
 	root := t.TempDir()
 	sc := tscope(root)
 	reg := tmkdir(t, root, "Apps", "Reg")
@@ -77,7 +78,8 @@ func TestResolveCases(t *testing.T) {
 	}
 }
 
-func TestRegistryAppsFake(t *testing.T) { // P11, N5-N9, N13
+// CV-QA-7: was TestRegistryAppsFake.
+func TestApps_RegistryAppsFake(t *testing.T) { // P11, N5-N9, N13
 	root := t.TempDir()
 	t.Setenv("SystemDrive", filepath.VolumeName(root))
 	t.Setenv("WINDIR", filepath.Join(root, "Windows"))
@@ -124,7 +126,8 @@ func TestRegistryAppsFake(t *testing.T) { // P11, N5-N9, N13
 	}
 }
 
-func TestCmdPathEdge(t *testing.T) { // N16
+// CV-QA-7: was TestCmdPathEdge.
+func TestApps_CmdPathEdge(t *testing.T) { // N16
 	for _, in := range []string{``, `   `, `"`, `"C:\unbalanced\x.exe`, `,`, `,0`} {
 		_ = cmdPath(in) // no panic
 	}
@@ -136,7 +139,8 @@ func TestCmdPathEdge(t *testing.T) { // N16
 	}
 }
 
-func TestProductGUIDAndScope(t *testing.T) {
+// CV-QA-7: was TestProductGUIDAndScope.
+func TestApps_ProductGUIDAndScope(t *testing.T) {
 	if productGUID(rawEntry{Key: "x", UninstallString: `C:\a\unins.exe`}) != "" {
 		t.Error("non-MSI entry has no product code")
 	}
@@ -150,7 +154,8 @@ func TestProductGUIDAndScope(t *testing.T) {
 }
 
 // Smoke tests for the thin wrappers over the real system. They only read.
-func TestRealSystemSmoke(t *testing.T) {
+// CV-QA-7: was TestRealSystemSmoke.
+func TestApps_RealSystemSmoke(t *testing.T) {
 	_ = readEntries() // read-only registry access, must not panic
 	if got := msiPaths(nil); len(got) != 0 {
 		t.Errorf("no wanted products, got %v", got)

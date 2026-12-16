@@ -14,7 +14,8 @@ import (
 // CV-QA-5: kills mutations that survived the first round.
 
 // M24: the free-space compare is exact. Free equal to need passes. One byte less fails.
-func TestQA5_CheckSpaceBoundary(t *testing.T) {
+// CV-QA-7: was TestQA5_CheckSpaceBoundary.
+func TestMove_QA5_CheckSpaceBoundary(t *testing.T) {
 	old := freeBytes
 	defer func() { freeBytes = old }()
 	const size = 1000
@@ -41,7 +42,8 @@ func TestQA5_CheckSpaceBoundary(t *testing.T) {
 }
 
 // M25: a junction inside the source stops a cross-volume copy. Nothing is copied.
-func TestQA5_CopyRefusesLinkInside(t *testing.T) {
+// CV-QA-7: was TestQA5_CopyRefusesLinkInside.
+func TestMove_QA5_CopyRefusesLinkInside(t *testing.T) {
 	d := t.TempDir()
 	src, dst, other := filepath.Join(d, "src"), filepath.Join(d, "dst"), filepath.Join(d, "other")
 	for _, p := range []string{src, other} {
@@ -66,7 +68,8 @@ func TestQA5_CopyRefusesLinkInside(t *testing.T) {
 	}
 }
 
-func TestQA5_CopyPlainTreeStillWorks(t *testing.T) {
+// CV-QA-7: was TestQA5_CopyPlainTreeStillWorks.
+func TestMove_QA5_CopyPlainTreeStillWorks(t *testing.T) {
 	d := t.TempDir()
 	src, dst := filepath.Join(d, "src"), filepath.Join(d, "dst")
 	os.MkdirAll(filepath.Join(src, "sub"), 0o755)

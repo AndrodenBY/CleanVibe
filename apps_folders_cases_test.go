@@ -24,7 +24,8 @@ func names(list []appInfo) map[string]bool {
 	return m
 }
 
-func TestFolderAppsCases(t *testing.T) {
+// CV-QA-7: was TestFolderAppsCases.
+func TestApps_FolderAppsCases(t *testing.T) {
 	root := t.TempDir()
 	r := filepath.Join(root, "Root")
 	exes(t, filepath.Join(r, "one"), 1)
@@ -88,7 +89,8 @@ func TestFolderAppsCases(t *testing.T) {
 	})
 }
 
-func TestFolderRoots(t *testing.T) { // P9
+// CV-QA-7: was TestFolderRoots.
+func TestApps_FolderRoots(t *testing.T) { // P9
 	t.Setenv("ProgramFiles", `C:\PF`)
 	t.Setenv("ProgramFiles(x86)", `C:\PF86`)
 	got := map[string]bool{}
@@ -107,7 +109,8 @@ func TestFolderRoots(t *testing.T) { // P9
 	}
 }
 
-func TestInstalledAppsMerge(t *testing.T) { // P10, P6
+// CV-QA-7: was TestInstalledAppsMerge.
+func TestApps_InstalledAppsMerge(t *testing.T) { // P10, P6
 	root := t.TempDir()
 	vol := filepath.VolumeName(root)
 	t.Setenv("SystemDrive", vol)
