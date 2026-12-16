@@ -7,7 +7,7 @@
 | **Priority** | Low |
 | **Component** | clean |
 | **Labels** | safety, windows |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | CV-MOVE-10 |
 | **Files** | `clean_locked.go`, `clean_locked_test.go`, `docs/rules.md` |
@@ -24,10 +24,10 @@ Admin is already required (`clean.go:221`, `clean_locked.go:29`). `MoveFileEx(DE
 
 ## Acceptance criteria
 
-- [ ] **AC1** Given a locked file in a normal folder, then the final path is queued (the fake `clRebootFn` records it).
-- [ ] **AC2** Given an ancestor that is a junction, then nothing is queued and the file counts as locked.
-- [ ] **AC3** (failure case) Given a non-admin run, then nothing is queued (as today).
-- [ ] **AC-T** Tests for AC1-AC3.
+- [x] **AC1** Given a locked file in a normal folder, then the final path is queued (the fake `clRebootFn` records it).
+- [x] **AC2** Given an ancestor that is a junction, then nothing is queued and the file counts as locked.
+- [x] **AC3** (failure case) Given a non-admin run, then nothing is queued (as today).
+- [x] **AC-T** Tests for AC1-AC3.
 
 ## Out of scope
 
@@ -35,12 +35,12 @@ Admin is already required (`clean.go:221`, `clean_locked.go:29`). `MoveFileEx(DE
 
 ## Additional acceptance criteria (doc recheck, user approved)
 
-- [ ] **AC4** Given a non-elevated run, then `clean --on-reboot` is refused early with a clear message (nothing queued).
-- [ ] **AC5** (negative) Given a directory target, then it is refused (regular files only).
-- [ ] **AC6** (failure case) Given a file whose parent folders are outside `%USERPROFILE%` and grant write access to non-admin users, then it is refused. This stops a `SYSTEM` junction swap through `PendingFileRenameOperations`.
+- [x] **AC4** Given a non-elevated run, then `clean --on-reboot` is refused early with a clear message (nothing queued).
+- [x] **AC5** (negative) Given a directory target, then it is refused (regular files only).
+- [x] **AC6** (failure case) Given a file whose parent folders are outside `%USERPROFILE%` and grant write access to non-admin users, then it is refused. This stops a `SYSTEM` junction swap through `PendingFileRenameOperations`.
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: `clean_locked.go` now has `clNeedAdmin` (AC4, called first in `clCleanWith`; replaces `clWarnReboot`) and `clRebootTarget` (regular file, no reparse-point ancestor, `finalPath` result queued, and outside `%USERPROFILE%` no ancestor where `clNonAdminCanSwap` finds an Everyone/Users/Authenticated Users ACE with delete, delete-child, write-DAC/owner or generic write/all). Refusals count the file as locked and add a message. `docs/rules.md` has a new section.
+- How it was verified: `TestClean_OnRebootHardening` (AC1, AC2, AC5, AC6 positive and negative, real icacls DACLs), `TestClean_LockedFiles` AC3 (refusal). `clRebootFn` is faked, so no real MoveFileEx. go vet (also crashtest), short tests and the full suite pass.
+- Known limits: the DACL check ignores deny ACEs, groups other than the three well-known SIDs, and ACE types other than allow. Add-file/add-subdirectory rights are not treated as swap rights (else C:\ would refuse everything). The check is not atomic with the boot-time resolution.

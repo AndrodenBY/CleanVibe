@@ -3,10 +3,11 @@
 package main
 
 import (
-	"fmt"
-	"io"
+	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -15,6 +16,8 @@ import (
 var (
 	clTruncateFn = func(p string) error { return os.Truncate(p, 0) }
 	clRebootFn   = clQueueDelete
+	clUserRoot   = func() string { return os.Getenv("USERPROFILE") }
+	clWritableFn = clNonAdminCanSwap
 )
 
 // clQueueDelete asks Windows to delete p at the next restart. Needs admin.
@@ -26,15 +29,87 @@ func clQueueDelete(p string) error {
 	return windows.MoveFileEx(u, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 }
 
-// clWarnReboot says why --on-reboot does nothing when the process is not elevated.
-func clWarnReboot(w io.Writer, f clFlagSet, env clEnv) {
-	if !f.yes || !f.onReboot || env.Elevated {
-		return
+// clNeedAdmin refuses a real --on-reboot run from a non-elevated terminal, before anything is deleted.
+func clNeedAdmin(f clFlagSet, env clEnv) error {
+	if f.yes && f.onReboot && !env.Elevated {
+		return errors.New("--on-reboot needs admin: run in an elevated terminal. Nothing was deleted or queued")
 	}
-	if f.json {
-		w = os.Stderr
+	return nil
+}
+
+// clRebootTarget returns the real path to queue for p, or why p must not be queued:
+// regular files only, no reparse point above it, and (outside %USERPROFILE%) no folder
+// above it that a non-admin can rename or delete. That stops a junction swap that SYSTEM
+// would follow at boot.
+func clRebootTarget(p string, fi fs.FileInfo) (string, error) {
+	if !fi.Mode().IsRegular() {
+		return "", errors.New("not a regular file")
 	}
-	fmt.Fprintln(w, "--on-reboot needs admin: run in an elevated terminal. Nothing was queued.")
+	for d := filepath.Dir(filepath.Clean(p)); ; d = filepath.Dir(d) {
+		if dfi, err := os.Lstat(d); err == nil && clIsLink(dfi) {
+			return "", errors.New("a parent folder is a junction or symlink: " + d)
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	fp, err := finalPath(p)
+	if err != nil {
+		return "", err
+	}
+	if root := clUserRoot(); root != "" && underOrEq(fp, canonOrRaw(root)) {
+		return fp, nil
+	}
+	for d := filepath.Dir(fp); ; d = filepath.Dir(d) {
+		if bad, err := clWritableFn(d); err != nil || bad {
+			return "", errors.New("a parent folder can be changed by non-admin users: " + d)
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	return fp, nil
+}
+
+// clNonAdminCanSwap: true when folder d grants Everyone, Users or Authenticated Users a right that
+// can rename or delete it or its children (delete, delete child, write DACL/owner, generic write/all).
+// A DACL that cannot be read is an error: the caller refuses.
+func clNonAdminCanSwap(d string) (bool, error) {
+	sd, err := windows.GetNamedSecurityInfo(d, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false, err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return false, err
+	}
+	if dacl == nil {
+		return true, nil // no DACL: everyone has full access
+	}
+	var sids []*windows.SID
+	for _, t := range []windows.WELL_KNOWN_SID_TYPE{windows.WinWorldSid, windows.WinBuiltinUsersSid, windows.WinAuthenticatedUserSid} {
+		if s, err := windows.CreateWellKnownSid(t); err == nil {
+			sids = append(sids, s)
+		}
+	}
+	// DELETE_CHILD, DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE, GENERIC_ALL
+	const swap = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return false, err
+		}
+		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&swap == 0 {
+			continue
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		for _, w := range sids {
+			if sid.Equals(w) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // locked handles a file that cannot be deleted because it is in use.
@@ -46,9 +121,16 @@ func (o *clOpts) locked(p string, fi fs.FileInfo, st *clStats) {
 		st.Size += fi.Size()
 		done = true
 	}
-	if o.OnReboot && clRebootFn(p) == nil {
-		st.Queued++
-		done = true
+	if o.OnReboot {
+		fp, err := clRebootTarget(p, fi)
+		if err != nil {
+			if len(st.Msgs) < 5 {
+				st.Msgs = append(st.Msgs, "on-reboot refused "+p+": "+err.Error())
+			}
+		} else if clRebootFn(fp) == nil {
+			st.Queued++
+			done = true
+		}
 	}
 	if !done {
 		st.Locked++

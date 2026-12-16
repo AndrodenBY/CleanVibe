@@ -140,6 +140,19 @@ A broken **user** file does not stop CleanVibe. It prints `warning: <file> ignor
 - `safe` is `false` when you omit it.
 - There is no way to remove a built-in rule. Replace it with a rule that has a path that does not exist.
 
+## Locked files: `clean --on-reboot`
+
+`--on-reboot` queues a locked file for deletion at the next restart. Windows resolves the queued path at boot as SYSTEM, so CleanVibe is strict:
+
+- It needs an elevated terminal. With `--yes` and no admin the command stops at once and queues nothing.
+- It queues the **real** path (junctions and 8.3 names resolved), not the path you typed.
+- Regular files only. A folder is never queued.
+- A file with a junction or symlink above it is never queued. It counts as locked.
+- Outside `%USERPROFILE%`, a file is never queued when a folder above it lets Everyone, Users or Authenticated Users delete, rename or change permissions (delete, delete child, write DACL, write owner, generic write). An unreadable permission list also refuses.
+- The clean report shows how many files were queued ("queued for reboot"). The refusal reason shows as a message.
+
+Existing `PendingFileRenameOperations` entries are not read or changed.
+
 ## Recycle Bin quota
 
 `clean --recycle` and `orphans --clean --yes` check the Recycle Bin of each volume before they send anything. The shell deletes an item for good when it does not fit, so CleanVibe skips it instead:

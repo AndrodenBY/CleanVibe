@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,11 +43,12 @@ func lockedEat(t *testing.T, p string, o clOpts, keep ...string) clStats {
 }
 
 func fakeLockFns(t *testing.T) (trunc, queue *[]string) {
-	oldT, oldR := clTruncateFn, clRebootFn
+	oldT, oldR, oldU := clTruncateFn, clRebootFn, clUserRoot
+	clUserRoot = func() string { return os.TempDir() } // test files count as inside the user profile
 	trunc, queue = &[]string{}, &[]string{}
 	clTruncateFn = func(p string) error { *trunc = append(*trunc, p); return nil }
 	clRebootFn = func(p string) error { *queue = append(*queue, p); return nil }
-	t.Cleanup(func() { clTruncateFn, clRebootFn = oldT, oldR })
+	t.Cleanup(func() { clTruncateFn, clRebootFn, clUserRoot = oldT, oldR, oldU })
 	return
 }
 
@@ -68,22 +70,27 @@ func TestClean_LockedFiles(t *testing.T) { // CV-CLEAN-9
 			t.Errorf("%+v %v", st, *q)
 		}
 	})
-	t.Run("AC3 not elevated: message, nothing queued", func(t *testing.T) {
+	t.Run("AC3 not elevated: refused, nothing queued", func(t *testing.T) {
 		_, q := fakeLockFns(t)
 		p := lockedFile(t, 5)
-		var out bytes.Buffer
 		f := clFlagSet{yes: true, onReboot: true}
-		clWarnReboot(&out, f, clEnv{Elevated: false})
+		var out bytes.Buffer
+		err := clCleanWith(&out, f, nil, clEnv{Elevated: false})
+		if err == nil || !strings.Contains(err.Error(), "needs admin") || len(*q) != 0 {
+			t.Errorf("err=%v q=%v", err, *q)
+		}
 		it := &clItem{Paths: []string{filepath.Dir(p)}, mode: "dir"}
 		clExecute([]*clItem{it}, f, clEnv{Elevated: false})
-		if !strings.Contains(out.String(), "needs admin") || len(*q) != 0 || it.Locked != 1 {
-			t.Errorf("%q q=%v locked=%d", out.String(), *q, it.Locked)
+		if len(*q) != 0 || it.Locked != 1 {
+			t.Errorf("q=%v locked=%d", *q, it.Locked)
 		}
-		out.Reset()
-		clWarnReboot(&out, f, clEnv{Elevated: true})
-		clWarnReboot(&out, clFlagSet{onReboot: true}, clEnv{})
-		if out.Len() != 0 {
-			t.Errorf("warned when it should not: %q", out.String())
+		for _, ok := range []struct {
+			f   clFlagSet
+			env clEnv
+		}{{f, clEnv{Elevated: true}}, {clFlagSet{onReboot: true}, clEnv{}}, {clFlagSet{yes: true}, clEnv{}}} {
+			if err := clCleanWith(&out, ok.f, nil, ok.env); err != nil {
+				t.Errorf("%+v refused: %v", ok, err)
+			}
 		}
 	})
 	t.Run("AC4 no flag: only counted", func(t *testing.T) {
@@ -133,6 +140,106 @@ func TestClean_LockedFiles(t *testing.T) { // CV-CLEAN-9
 		f, err := clFlags([]string{"--yes", "--reclaim", "--on-reboot"})
 		if err != nil || !f.reclaim || !f.onReboot {
 			t.Errorf("%+v %v", f, err)
+		}
+	})
+}
+
+// CV-CLEAN-13: harden --on-reboot.
+func TestClean_OnRebootHardening(t *testing.T) {
+	t.Run("AC1 final path is queued", func(t *testing.T) {
+		_, q := fakeLockFns(t)
+		p := lockedFile(t, 5)
+		want, err := finalPath(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := lockedEat(t, p, clOpts{OnReboot: true})
+		if st.Queued != 1 || len(*q) != 1 || (*q)[0] != want {
+			t.Errorf("%+v %v want %q", st, *q, want)
+		}
+	})
+	t.Run("AC1 queued name is the resolved one, not the typed one", func(t *testing.T) {
+		_, q := fakeLockFns(t)
+		p := lockedFile(t, 5)
+		old := finalPathFn
+		finalPathFn = func(s string) (string, error) { return filepath.Join(filepath.Dir(s), "REAL.log"), nil }
+		t.Cleanup(func() { finalPathFn = old })
+		lockedEat(t, p, clOpts{OnReboot: true})
+		if len(*q) != 1 || filepath.Base((*q)[0]) != "REAL.log" {
+			t.Errorf("%v", *q)
+		}
+	})
+	t.Run("AC2 ancestor junction: nothing queued, counted locked", func(t *testing.T) {
+		_, q := fakeLockFns(t)
+		p := lockedFile(t, 5)
+		link := filepath.Join(t.TempDir(), "link")
+		clJunction(t, link, filepath.Dir(p))
+		st := lockedEat(t, filepath.Join(link, filepath.Base(p)), clOpts{OnReboot: true})
+		if st.Queued != 0 || st.Locked != 1 || len(*q) != 0 || len(st.Msgs) != 1 {
+			t.Errorf("%+v %v", st, *q)
+		}
+	})
+	t.Run("AC5 directory target refused", func(t *testing.T) {
+		_, q := fakeLockFns(t)
+		dir := t.TempDir()
+		fi, _ := os.Lstat(dir)
+		var st clStats
+		(&clOpts{OnReboot: true}).locked(dir, fi, &st)
+		if st.Queued != 0 || st.Locked != 1 || len(*q) != 0 {
+			t.Errorf("%+v %v", st, *q)
+		}
+	})
+	t.Run("AC6 outside profile and non-admin can swap: refused", func(t *testing.T) {
+		_, q := fakeLockFns(t)
+		clUserRoot = func() string { return filepath.Join(t.TempDir(), "elsewhere") }
+		oldW := clWritableFn
+		clWritableFn = func(string) (bool, error) { return true, nil }
+		t.Cleanup(func() { clWritableFn = oldW })
+		st := lockedEat(t, lockedFile(t, 5), clOpts{OnReboot: true})
+		if st.Queued != 0 || st.Locked != 1 || len(*q) != 0 {
+			t.Errorf("%+v %v", st, *q)
+		}
+	})
+	t.Run("AC6 outside profile, DACL unreadable: refused", func(t *testing.T) {
+		_, q := fakeLockFns(t)
+		clUserRoot = func() string { return filepath.Join(t.TempDir(), "elsewhere") }
+		oldW := clWritableFn
+		clWritableFn = func(string) (bool, error) { return false, errors.New("denied") }
+		t.Cleanup(func() { clWritableFn = oldW })
+		st := lockedEat(t, lockedFile(t, 5), clOpts{OnReboot: true})
+		if st.Queued != 0 || len(*q) != 0 {
+			t.Errorf("%+v %v", st, *q)
+		}
+	})
+	t.Run("AC6 outside profile, safe folders: queued", func(t *testing.T) {
+		_, q := fakeLockFns(t)
+		clUserRoot = func() string { return filepath.Join(t.TempDir(), "elsewhere") }
+		oldW := clWritableFn
+		clWritableFn = func(string) (bool, error) { return false, nil }
+		t.Cleanup(func() { clWritableFn = oldW })
+		st := lockedEat(t, lockedFile(t, 5), clOpts{OnReboot: true})
+		if st.Queued != 1 || len(*q) != 1 {
+			t.Errorf("%+v %v", st, *q)
+		}
+	})
+	t.Run("AC6 real DACL: Users may delete children is unsafe, owner-only is safe", func(t *testing.T) {
+		icacls := func(dir string, args ...string) {
+			t.Helper()
+			if out, err := exec.Command("icacls", append([]string{dir}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("icacls: %v %s", err, out)
+			}
+		}
+		safe, open := t.TempDir(), t.TempDir()
+		icacls(safe, "/inheritance:r", "/grant:r", os.Getenv("USERNAME")+":(F)")
+		icacls(open, "/grant", "*S-1-5-32-545:(DC)")
+		if bad, err := clNonAdminCanSwap(safe); err != nil || bad {
+			t.Errorf("owner-only: bad=%v err=%v", bad, err)
+		}
+		if bad, err := clNonAdminCanSwap(open); err != nil || !bad {
+			t.Errorf("users delete-child: bad=%v err=%v", bad, err)
+		}
+		if _, err := clNonAdminCanSwap(filepath.Join(safe, "missing")); err == nil {
+			t.Error("missing folder: want error")
 		}
 	})
 }
