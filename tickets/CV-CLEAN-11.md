@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | clean |
 | **Labels** | safety, windows |
-| **Status** | In Review |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | CV-MOVE-10 |
 | **Files** | `clean_safe.go` (`clDenied`, `clNorm`), `clean_safe_test.go`, `fuzz_clean_test.go` |
