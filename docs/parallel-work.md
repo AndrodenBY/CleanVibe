@@ -22,6 +22,7 @@ Names: every branch and session name follows [parallel-work/naming.md](parallel-
    2. A writer leaves its files ready and reports.
    3. The merge step commits, one commit per ticket: `[CV-KEY-n]: title`.
    4. The user approves the wave's list of commits before the merge step.
+   5. One exception: the user may approve `par done` auto-commit for a branch (see below).
 4. **Check before the wave starts.**
    1. The repo is trusted in the app.
    2. The session cap has room for the whole wave.
@@ -52,6 +53,16 @@ Details: [parallel-work/status.md](parallel-work/status.md).
 2. The `-Sessions` file holds the output of the app's session list call. A script cannot read it.
 3. Each worktree and branch gets one action: WORKING, COMMIT, MERGE, REMOVE or ASK. The command only reports.
 
+## Auto-commit with par done
+
+Details: [parallel-work/done.md](parallel-work/done.md).
+
+1. `scripts/par.ps1 done <ticket> -Approved` commits a finished ticket when every gate passes.
+2. Gates: not `main` and not the main checkout, ACs ticked and Status Done, only `Files` changed, gofmt, vet and short tests pass, no index lock.
+3. `-Approved` is a standing approval. The user must say in chat that `par done` may commit on this branch for this ticket. Without it the command refuses.
+4. It never pushes, merges, rebases, resets or amends. Merge into `main` stays a separate user decision.
+5. `-DryRun` shows the gates and the commit, and commits nothing.
+
 ## Ticket fields
 
 - `Files`: paths only, one per line or comma-separated. No prose, no `(new)`. Paths are relative to the repo root.
@@ -80,6 +91,9 @@ and `go test -short ./...` pass, and the ticket's "Implementation notes" are fil
 Set Status to Done only when verified.
 
 Report: files changed, what you verified, what you could not verify.
+
+Last step (only when the user approved `par done` auto-commit on this branch for this ticket in chat):
+run `scripts/par.ps1 done <ticket> -Approved` when the ACs are met.
 ```
 
 ## Checklist for briefs
