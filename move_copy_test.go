@@ -19,7 +19,7 @@ import (
 var bg = context.Background()
 
 func TestT3_P1_RobocopyExitCodes(t *testing.T) {
-	for c, want := range map[int]bool{0: true, 1: true, 2: true, 3: true, 7: true, 8: false, 9: false, 16: false, -1: false} {
+	for c, want := range map[int]bool{0: true, 1: true, 2: true, 3: true, 4: false, 5: false, 6: false, 7: false, 8: false, 9: false, 16: false, -1: false} {
 		if robocopyOK(c) != want {
 			t.Errorf("robocopyOK(%d) != %v", c, want)
 		}
@@ -211,7 +211,7 @@ func TestT3_P12_ListTreeCaseInsensitive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m["sub"] != -1 || m[`sub\a.txt`] != 3 || len(m) != 2 {
+	if m["sub"].size != -1 || m[`sub\a.txt`].size != 3 || len(m) != 2 {
 		t.Fatalf("got %v", m)
 	}
 }
@@ -244,11 +244,11 @@ func TestT3_N2_VerifyExtraFile(t *testing.T) {
 }
 
 func TestT3_N3_DiffCappedAtFive(t *testing.T) {
-	a := map[string]int64{}
+	a := map[string]treeEntry{}
 	for i := 0; i < 8; i++ {
-		a[fmt.Sprintf("f%d", i)] = 1
+		a[fmt.Sprintf("f%d", i)] = treeEntry{size: 1}
 	}
-	d := diffTrees(a, map[string]int64{})
+	d := diffTrees(a, map[string]treeEntry{})
 	if len(d) != 5 || d[0] != "missing in copy: f0" || d[4] != "missing in copy: f4" {
 		t.Fatalf("got %v", d)
 	}
@@ -309,5 +309,66 @@ func TestT3_N8_VerifyMissingTargetFolder(t *testing.T) {
 	mkApp(t, a)
 	if err := verifyCopy(a, filepath.Join(root, "nope")); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+// AC3: a copied file with another time fails verify.
+func TestMove11_N1_VerifyTimeDiffers(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	mkApp(t, a)
+	mkApp(t, b)
+	now := time.Now()
+	for _, d := range []string{a, b} { // same times first, so only the one change below differs
+		os.Chtimes(filepath.Join(d, "sub", "a.txt"), now, now)
+		os.Chtimes(filepath.Join(d, "sub", "deep", "b.bin"), now, now)
+	}
+	if err := verifyCopy(a, b); err != nil {
+		t.Fatal(err)
+	}
+	h := now.Add(-time.Hour)
+	os.Chtimes(filepath.Join(b, "sub", "a.txt"), h, h)
+	err := verifyCopy(a, b)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	contains(t, err.Error(), "time differs", "a.txt")
+}
+
+// AC3: on a time difference copyVerified removes the target and keeps the source.
+func TestMove11_N2_CopyVerifiedRemovesTargetOnTimeDiff(t *testing.T) {
+	isolate(t)
+	_, src, dst := plan(t)
+	verifyFn = func(a, b string) error {
+		h := time.Now().Add(-time.Hour)
+		os.Chtimes(filepath.Join(b, "sub", "a.txt"), h, h)
+		return verifyCopy(a, b)
+	}
+	err := copyVerified(bg, src, dst)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	contains(t, err.Error(), "time differs")
+	if _, e := os.Stat(dst); !os.IsNotExist(e) {
+		t.Fatal("target not removed")
+	}
+	if _, e := os.Stat(filepath.Join(src, "sub", "a.txt")); e != nil {
+		t.Fatal("source touched")
+	}
+}
+
+// AC4: a real robocopy keeps file times, and folder times are not compared.
+func TestMove11_P1_RealCopyPassesAndFolderTimeIgnored(t *testing.T) {
+	isolate(t)
+	_, src, dst := plan(t)
+	old := time.Now().Add(-48 * time.Hour)
+	os.Chtimes(filepath.Join(src, "sub", "a.txt"), old, old)
+	if err := copyVerified(bg, src, dst); err != nil {
+		t.Fatal(err)
+	}
+	h := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(dst, "sub"), h, h) // folder time differs
+	if err := verifyCopy(src, dst); err != nil {
+		t.Fatalf("folder time caused a failure: %v", err)
 	}
 }
