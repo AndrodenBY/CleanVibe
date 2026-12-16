@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | shared |
 | **Labels** | tests, ci, windows |
-| **Status** | To Do |
+| **Status** | In Review |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | CV-MOVE-10 |
 | **Files** | `scripts/check.ps1`, new `scripts/twovol.ps1`, `.github/workflows/ci.yml`, new `twovol_test.go` (build tag `twovol`) |
@@ -37,6 +37,6 @@ Cross-drive tests fake the volume (`move_testhook.go:21-25`). Step 1: in CI, lis
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: new `scripts/twovol.ps1` (elevated: VHDX via `diskpart`, free drive letter from Z down, `go test -tags twovol -run TwoVol`, VHDX detached and deleted in `finally`; `-Drive X:` uses an existing NTFS fixed drive; exit 0 pass, 1 fail, 2 skipped with "needs admin"). New `twovol_test.go` (tag `windows && twovol`, reads `CLEANVIBE_TWOVOL`): `TestMove_TwoVol_MoveAndUndo` (AC2), `_TargetExistsRefused` (negative), `_HardLinkCount`, `_MountPointTarget` (CV-MOVE-10 AC3, real `mountvol`), `_NonAdminCopyArgs` (`/COPY:DATS` across two volumes), `TestClean_TwoVol_SmallQuotaGuard` (CV-CLEAN-12: 1 MB `MaxCapacity`, guard skips a 5 MB file, then logs what the real `SHFileOperation` does with it). `scripts/check.ps1` runs the script last (skip on code 2). `ci.yml` has a step that uses a second fixed NTFS drive when the runner has one, else the VHDX. `docs/testing.md` has a short section.
+- How it was verified: `go vet` (default, `crashtest`, `twovol`), `gofmt`, `go test -short ./...`. AC4 verified: non-elevated run prints "needs admin" and exits 2. NOT verified here: this machine is not elevated and has only one fixed drive, so no VHDX was created and the `twovol` tests only compile (skip without `CLEANVIBE_TWOVOL`). AC1, AC2, AC3 (the cleanup path), AC5 (CI green) and the CV-CLEAN-12 real-shell check need one run of `scripts/twovol.ps1` in an elevated terminal and one CI run.
+- Known limits: the non-admin path is tested by running robocopy with the non-admin arguments from an elevated test (a real non-elevated move cannot create the VHDX). The quota test skips if the bin key of the volume already exists. The real-shell result is only logged (`-v`), not asserted: copy it into CV-CLEAN-12 after the first elevated run. Set Status to Done after that run.

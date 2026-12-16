@@ -47,3 +47,7 @@ scripts/test.ps1 -SelfTest              # check the script itself
 
 The script exits with a non-zero code when stage 1, 2 or the full run fails, or when the feature name is unknown (it then prints the valid names and runs nothing).
 The feature-to-file map is by file name prefix (`move*.go` is Move). It lives at the top of `scripts/test.ps1`. The touch report is a hint, not a proof.
+
+## Two-volume tests (CV-CI-6)
+
+`scripts/twovol.ps1` (elevated) mounts a temporary VHDX as a second drive and runs the tests with `-tags twovol` (`twovol_test.go`, names `Test*_TwoVol_*`). It always detaches and deletes the VHDX. Not elevated: prints "needs admin" and exits with code 2 (skipped). `-Drive D:` uses an existing NTFS fixed drive. `scripts/check.ps1` and CI run it.

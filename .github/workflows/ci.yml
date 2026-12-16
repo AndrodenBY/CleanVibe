@@ -28,3 +28,11 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: go test -count=1 ./...
+      - name: two-volume tests
+        # Uses a second fixed NTFS drive when the runner has one, else a temporary VHDX (CV-CI-6).
+        shell: pwsh
+        run: |
+          Get-Volume | Where-Object DriveLetter | Format-Table DriveLetter, FileSystem, DriveType, SizeRemaining
+          $second = Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveLetter -ne $env:SystemDrive[0] -and $_.DriveType -eq 'Fixed' -and $_.FileSystem -eq 'NTFS' } | Select-Object -First 1
+          if ($second) { ./scripts/twovol.ps1 -Drive "$($second.DriveLetter):" } else { ./scripts/twovol.ps1 }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
