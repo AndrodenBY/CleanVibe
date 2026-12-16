@@ -26,3 +26,22 @@ func clSetOwners(items []*clItem) {
 		it.Owner = clOwner(it.Paths)
 	}
 }
+
+// clOwnerExesFn returns the exe names of the installed app that owns the folder. Tests replace it.
+var clOwnerExesFn = func(path string) []string {
+	app, ok := ownerOf(path)
+	if !ok {
+		return nil
+	}
+	return sharedOwnerIndex().exes[app]
+}
+
+// clOwnerExes is clOwnerExesFn with a guard: a panic in the lookup gives no names.
+func clOwnerExes(path string) (exes []string) {
+	defer func() {
+		if recover() != nil {
+			exes = nil
+		}
+	}()
+	return clOwnerExesFn(path)
+}

@@ -26,6 +26,7 @@ type clRule struct {
 	Admin       bool     `json:"admin"`
 	Exes        []string `json:"exes,omitempty"`
 	MinAgeHours float64  `json:"min_age_hours,omitempty"`
+	Chromium    bool     `json:"chromium,omitempty"` // paths end in \*; each child folder with a Chromium signature gets the standard cache folders
 }
 
 func clParseRules(b []byte) ([]clRule, error) {
@@ -109,6 +110,13 @@ func clExpand(s string) (string, bool) {
 
 // units expands paths x each, variables and wildcards into the existing paths to process.
 func (r clRule) units() []string {
+	if r.Chromium {
+		out := []string{}
+		for _, a := range r.clChromiumApps() {
+			out = append(out, a.Paths...)
+		}
+		return out
+	}
 	subs := r.Each
 	if len(subs) == 0 {
 		subs = []string{""}

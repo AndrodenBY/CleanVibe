@@ -48,6 +48,27 @@ func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
 	var items []*clItem
 	var all []string
 	for _, r := range rules {
+		if r.Chromium { // one item per verified app, so the running check is per app
+			for _, a := range r.clChromiumApps() {
+				var ps []string
+				for _, p := range a.Paths {
+					if !clUnder(p, all) { // a per-app rule listed earlier wins
+						ps = append(ps, p)
+					}
+				}
+				if len(ps) == 0 {
+					continue
+				}
+				it := &clItem{ID: r.ID, Name: r.Name + ": " + a.Name, Kind: "unsafe", Exes: a.Exes, mode: r.Kind, Paths: ps}
+				if r.Safe {
+					it.Kind = "safe"
+				}
+				all = append(all, ps...)
+				it.measure(keep)
+				items = append(items, it)
+			}
+			continue
+		}
 		it := &clItem{ID: r.ID, Name: r.Name, Kind: "unsafe", Admin: r.Admin, Exes: r.Exes, mode: r.Kind,
 			minAge: time.Duration(r.MinAgeHours * float64(time.Hour)), Paths: r.units()}
 		if r.Safe {
@@ -62,6 +83,15 @@ func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Size > items[j].Size })
 	return items
+}
+
+func clUnder(p string, known []string) bool {
+	for _, k := range known {
+		if underOrEq(p, k) {
+			return true
+		}
+	}
+	return false
 }
 
 func (it *clItem) opts(dry bool, keep []string) *clOpts {

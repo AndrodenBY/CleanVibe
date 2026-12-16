@@ -28,5 +28,6 @@
 {"id":"discord","name":"Discord (Electron cache)","kind":"dir","paths":["%APPDATA%\\discord"],"each":["Cache","Code Cache","GPUCache","DawnCache","DawnGraphiteCache","DawnWebGPUCache","Crashpad","logs"],"safe":true,"admin":false,"exes":["Discord.exe"]},
 {"id":"slack","name":"Slack (Electron cache)","kind":"dir","paths":["%APPDATA%\\Slack"],"each":["Cache","Code Cache","GPUCache","DawnCache","DawnGraphiteCache","DawnWebGPUCache","Crashpad","logs"],"safe":true,"admin":false,"exes":["slack.exe"]},
 {"id":"zoom","name":"Zoom (Electron cache)","kind":"dir","paths":["%APPDATA%\\Zoom"],"each":["Cache","Code Cache","GPUCache","DawnCache","Crashpad","logs"],"safe":true,"admin":false,"exes":["Zoom.exe"]},
-{"id":"claude-desktop","name":"Claude desktop (Electron cache)","kind":"dir","paths":["%APPDATA%\\Claude"],"each":["Cache","Code Cache","GPUCache","DawnCache","DawnGraphiteCache","DawnWebGPUCache","Crashpad","logs"],"safe":true,"admin":false,"exes":["Claude.exe"]}
+{"id":"claude-desktop","name":"Claude desktop (Electron cache)","kind":"dir","paths":["%APPDATA%\\Claude"],"each":["Cache","Code Cache","GPUCache","DawnCache","DawnGraphiteCache","DawnWebGPUCache","Crashpad","logs"],"safe":true,"admin":false,"exes":["Claude.exe"]},
+{"id":"chromium-universal-cache","name":"Chromium app cache","kind":"dir","paths":["%APPDATA%\\*","%LOCALAPPDATA%\\*"],"chromium":true,"safe":true,"admin":false}
 ]
