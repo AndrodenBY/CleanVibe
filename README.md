@@ -135,25 +135,28 @@ Lists installed apps that live on C:. Sources: the registry uninstall keys, fold
 ### orphans
 
 ```text
-cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
+cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata]]
 ```
 
 Scores each folder in `%LOCALAPPDATA%` and `%APPDATA%` that no installed app seems to own. Each reason adds or removes points (for example "no installed app matches", "untouched 90 days", "only cache, log or temp folders", "Roaming (settings live here)"). The level is `bad`, `weak`, `good` or `strong`. `--min` hides folders below a level. Without `--clean` it deletes nothing.
 
 ```text
- +3 good       2.3 MB  C:\Users\<you>\AppData\Local\.Raycast.backups
-             +1 no installed app matches; +2 untouched 90 days
- +0 weak          0 B  C:\Users\<you>\AppData\Roaming\xpdf
-             +1 no installed app matches; -1 Roaming (settings live here)
+ +3 good   unmatched cache        2.3 MB  C:\Users\<you>\AppData\Local\.Raycast.backups
+                                  +1 no installed app matches; +2 untouched 90 days
+ +0 weak   unmatched config          0 B  C:\Users\<you>\AppData\Roaming\xpdf
+                                  +1 no installed app matches; -1 Roaming (settings live here)
 79 folders at level weak or higher. Nothing was changed.
 ```
 
+Two more columns say how sure the match is and what the folder holds. **Evidence** is `matched` (a snapshot entry of an uninstalled app matches the name) or `unmatched`. **Class** is `cache` (only cache, log or temp folders), `config` (settings files, or a Roaming folder) or `userdata` (a database over 50 MB, a folder named save, saves, profile or documents, or a class the tool cannot decide).
+
 Treat the score as a hint. Check a folder by hand before you delete it.
 
-`--clean` acts on folders at level `good` or higher. It is a dry run unless you add `--yes`. With `--yes` each folder goes to the **Recycle Bin**, so you can restore it. The deny list and the keep list apply. A link is never followed. A folder that is in use, missing or below `good` is skipped. `--yes` without `--clean` is an error.
+`--clean` acts on folders at level `good` or higher. It is a dry run unless you add `--yes`. With `--yes` each folder goes to the **Recycle Bin**, so you can restore it. The deny list and the keep list apply. A link is never followed. A folder that is in use, missing or below `good` is skipped. A folder of class `userdata` is also skipped, with the reason, unless you add `--include-userdata`. Even then it goes to the Recycle Bin. `--yes` or `--include-userdata` without `--clean` is an error.
 
 ```text
 would recycle     2.3 MB  C:\Users\you\AppData\Local\.Raycast.backups
+              unmatched / cache
               +1 no installed app matches; +2 untouched 90 days
 
 would recycle 15 folders (148.3 MB). Skipped: 0. Failed: 0.
