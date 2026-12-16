@@ -79,6 +79,8 @@ States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`
 
 If a step fails after the junction was removed, CleanVibe creates the junction again.
 
+A backup kept with `move --keep-backup` is removed by undo after the copy back succeeded (the restored folder is newer). Undo prints that it did.
+
 ## What can break after a successful move
 
 - **Services.** A service whose `ImagePath` points into the folder keeps the old path. The junction makes it work. If Windows starts the service before the drive is ready, it fails. `move` refuses while such a service runs. It does not edit service paths.
@@ -102,6 +104,10 @@ If a step fails after the junction was removed, CleanVibe creates the junction a
 `move`, `undo`, the crash recovery, `clean --yes` and `orphans --clean --yes` take an exclusive `LockFileEx` lock on `cleanvibe.lock`, in the same folder as the journal. A second run stops at once with "another cleanvibe move or undo is running" and exit code 1. It does not read or write the journal. Windows frees the lock when the process ends, so a killed run never leaves it stuck. The next run gets the lock and recovers the record. The PID check in recovery stays as a second guard. `apps`, `scan`, `rules` and all dry runs (`clean` and `orphans` without `--yes`) take no lock and never start a recovery.
 
 A long move therefore makes `clean --yes` and `orphans --clean --yes` fail fast with the same message and exit code 1. They delete nothing in that case. Run them again after the move ends. A second `clean --yes` in another window fails the same way.
+
+## Keeping the backup
+
+By default the `.cleanvibe-old` backup is removed once the junction exists, because a move exists to free space. `cleanvibe move --keep-backup <appdir> <newdir>` keeps it, stores `keepBackup` in the record and prints its size. It only applies to a move to another drive (a same-drive move makes no backup). Remove the backup later with `cleanvibe doctor --purge-old --yes`, or run `undo`, which removes it too.
 
 ## Doctor
 

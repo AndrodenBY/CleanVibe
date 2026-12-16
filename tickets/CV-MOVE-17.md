@@ -7,7 +7,7 @@
 | **Priority** | Low |
 | **Component** | move |
 | **Labels** | cli, safety |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | CV-MOVE-16 |
 | **Files** | `move.go` (`finishMove`), `main.go`, `move_journal.go`, tests, `docs/move.md` |
@@ -35,6 +35,6 @@ The backup is removed right after the junction exists (`move.go:178-182`). Keep 
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: `move --keep-backup` (main.go) sets `keepBackup`; `moveCtx` stores it as `KeepBackup` in the record (move_journal.go, json `keepBackup`). `finishMove` skips the backup removal and prints the path and size. Recovery uses the record flag. `undoMoveCtx` removes a kept backup after a successful restore and says so. `doctor --purge-old` already handles the leftover. Docs: `docs/move.md`.
+- How it was verified: 4 tests in `move_keepbackup_test.go` (kept + size, default removes, undo removes kept backup, undo default silent); vet, vet crashtest, short and full suites.
+- Known limits: same-drive moves have no backup, so the flag does nothing there. `doctor` lists a kept backup as LEFTOVER_OLD (exit 1) until purged.
