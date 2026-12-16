@@ -22,3 +22,7 @@ Add a new command with one `case` line in `main.go`. Put new helpers in your own
 3. Keep the package compiling after each save. Other sessions build the same package.
 4. Fill in "Implementation notes" when a ticket is done.
 5. Do not commit. Do not edit another area's files.
+
+## Parallel work
+
+Sessions that run at the same time follow `docs/parallel-work.md`. Two fields matter for the scripts in `scripts/par/`: `Files` (paths only, no prose) and `Wave` (a number the plan sets). Old tickets outside an open wave keep their current fields.

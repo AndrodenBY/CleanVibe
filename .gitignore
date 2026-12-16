@@ -22,3 +22,6 @@ Thumbs.db
 
 # Release output
 dist/
+
+# Parallel-work ledger (local state)
+.par/
