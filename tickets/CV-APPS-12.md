@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | apps |
 | **Labels** | ux, windows |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (second audit, section 7: product vision) |
 | **Depends on** | CV-APPS-9, CV-ORPH-5 |
 | **Files** | new `apps_inspect.go`, `main.go` (one case line), tests, `README.md` |
@@ -35,6 +35,6 @@ Reuse `ownerOf` (`apps_owner.go:122`) and the related-path records (`apps_relate
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: new `apps_inspect.go` (`inspectCmd`, `matchApps`, `inspectFolders`); one `case "inspect"` line and a usage line in `main.go`; README section. Owners come from `ownerOf`'s index (`newOwnerIndex` over `ownerListFn`, so apps on other drives count). Cache vs settings uses `gatherFacts` + `classify` from CV-ORPH-5. Shortcut, service and App Paths pointers come from `collectRelated`.
+- How it was verified: `apps_inspect_test.go` (6 tests, fake roots via env vars and seams; positive and negative per AC, plus read-only check). go vet (both tags), short tests and the full suite.
+- Known limits: the Chromium cache set inside a settings folder is not split out as its own cache rows (the folder counts as one). Weak (similar-name) folder matches are shown with a note. Folders named only by publisher with a different product name are not found.

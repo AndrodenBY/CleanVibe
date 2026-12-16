@@ -9,6 +9,7 @@ It does five jobs:
 | `scan` | List cleanable folders with their sizes | No |
 | `clean` | Delete caches, temp files, logs | **Only with `--yes`** |
 | `apps` | List installed apps that live on C: | No |
+| `inspect` | Show every folder of one app by role and size | No |
 | `orphans` | Report AppData folders with no installed app | No. `--clean --yes` sends them to the Recycle Bin |
 | `rules` | List the cleaning rules and check a rules file | No |
 | `move` | Move an app folder to another drive and leave a junction | Yes |
@@ -140,6 +141,14 @@ Lists installed apps that live on C:. Sources: the registry uninstall keys, fold
 ```
 
 `--snapshot <file>` saves the list as JSON. `orphans --snapshot` reads it, so it can tell an app you uninstalled from an app that never existed.
+
+### inspect
+
+```text
+cleanvibe inspect <app>
+```
+
+Shows every folder of one app, grouped by role: Program, Shared data (`ProgramData`), Settings and saves (Roaming, Local, `Documents\My Games`, home dot-folders), Disposable cache and Low-integrity data (`LocalLow`). Each role has a size. Each folder is marked Protected or Cleanable. Only a folder whose data class is `cache` is Cleanable. A name that matches several apps lists them and stops. A name that matches none exits with an error. An exact name wins over longer names. `inspect` never deletes.
 
 ### orphans
 
