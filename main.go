@@ -17,6 +17,8 @@ func main() {
 		err = scanCmd(os.Args[2:])
 	case "clean":
 		err = cleanCmd(os.Args[2:])
+	case "inspect":
+		err = inspectCmd(os.Args[2:], os.Stdout)
 	case "apps":
 		err = apps()
 	case "orphans":
@@ -63,6 +65,7 @@ func usage() {
   cleanvibe apps [--details] [--drives] [--snapshot <file>]
                                   list installed apps living on C: (registry, folders, Steam);
                                   --details shows services, shortcuts, App Paths; --snapshot saves the list
+  cleanvibe inspect <app>         show every folder of one app by role and size (read only)
   cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
                                   report AppData folders with no installed app;
                                   --clean --yes sends folders of level good or higher to the Recycle Bin (dry run without --yes)
