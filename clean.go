@@ -329,11 +329,25 @@ func clUsage(err error) {
 	usage()
 }
 
+// lockIf takes the instance lock for destructive runs (--yes) and fails fast when a move, undo
+// or other cleanup holds it. Dry runs get a no-op, so they never block.
+func lockIf(yes bool) (func(), error) {
+	if !yes {
+		return func() {}, nil
+	}
+	return acquireLock()
+}
+
 func cleanCmd(args []string) error {
 	f, err := clFlags(args)
 	if err != nil {
 		clUsage(err)
 	}
+	unlock, err := lockIf(f.yes)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	rules, warn, err := clLoadRules()
 	if err != nil {
 		return err
