@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | move |
 | **Labels** | safety, windows, preflight |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | CV-MOVE-10 |
 | **Files** | new `move_blockers.go`, `move.go` (`preflight`), tests, `docs/move.md` |
@@ -37,6 +37,6 @@ Today only running processes and running services block a move (`move_proc.go`).
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: new `move_blockers.go`. `moveBlockers(dir)` is read-only and reusable (CV-APPS-7/-11): it walks the folder and reads services from the registry (own enumeration with `Start`, uses `imagePathExe`; `move_proc.go` untouched), then applies the pure `blockersOf(dir, files, svcs)`. `checkMoveable` is called at the end of `preflight` on the `finalPath` of the source. `move --force` (new flag in `main.go`, `forceMove` var) prints each blocker as `warning (--force)` and continues. `docs/move.md` check 6 added.
+- How it was verified: `move_blockers_test.go` (table with fake files and services: AC1-AC3 positive, AC4 negative incl. manual/disabled service, sibling-prefix and plain-file negatives; preflight refuse + `--force` warning count). `go vet` (both tags), `go test -short ./...` and full `go test ./...` pass.
+- Known limits: item (5) (writable target parent warning) not built: the audit plan Q3 dropped the Program Files rule (DACL is copied). Anti-cheat match is by name part in folder or `.exe` names only, so a renamed anti-cheat is missed. A `.sys` check does not detect other driver forms. NTFS target check is CV-MOVE-19. Large folders are walked once more in preflight.

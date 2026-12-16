@@ -89,7 +89,11 @@ func preflight(src, dst string) error {
 	if driveType(p) != windows.DRIVE_FIXED {
 		return fmt.Errorf("target drive %s is not a local fixed drive", filepath.VolumeName(dst))
 	}
-	return nil
+	real, err := finalPath(src)
+	if err != nil {
+		return err
+	}
+	return checkMoveable(real)
 }
 
 func moveCtx(ctx context.Context, src, dst string) error {

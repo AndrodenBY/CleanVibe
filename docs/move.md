@@ -14,7 +14,8 @@ cleanvibe undo [<appdir>]
 3. The target must not exist.
 4. Path rules refuse: a drive root, `%WINDIR%`, `C:\Program Files\WindowsApps`, `Program Files`, `Program Files (x86)`, `ProgramData` or `C:\Users` themselves, a target inside the source, a source inside the target, a target that has no drive letter (for example a network path). CleanVibe first resolves both paths to their real form (8.3 short names, `\\?\` prefix and junctions in a parent folder), so `C:\PROGRA~1` is refused like `C:\Program Files`. If a path cannot be resolved (access denied), the move is refused. A system path as typed is refused even when it cannot be resolved.
 5. The target drive must be a local fixed drive. "Same drive" means the same volume: a target under a mount-point folder of another volume uses the copy path and its free-space check.
-6. No program may run from the source folder. CleanVibe checks running processes (exe and loaded modules) and running services whose `ImagePath` is inside it. It lists the blockers and stops.
+6. Moveability blockers (CV-MOVE-13, read-only, also when nothing runs). The move is refused, and each reason is named, when the folder holds: a `.sys` file; `AppxManifest.xml` or `AppxBlockMap.xml`; a folder or `.exe` named like EasyAntiCheat, BattlEye or Vanguard; or when a service with `Start` 0-2 (boot, system, auto) has its `ImagePath` inside it, even if stopped. A manual-start (3) or disabled (4) service is no blocker. `move --force` prints each blocker as a warning and moves anyway. Not checked: the "target parent writable by non-admin" warning of the ticket (dropped, see audit plan Q3).
+7. No program may run from the source folder. CleanVibe checks running processes (exe and loaded modules) and running services whose `ImagePath` is inside it. It lists the blockers and stops.
 
 ## Same drive
 

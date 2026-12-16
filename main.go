@@ -23,8 +23,13 @@ func main() {
 		err = orphans()
 	case "move":
 		a := os.Args[2:]
-		if len(a) == 3 && a[0] == "--update-registry" {
-			updateRegistry, a = true, a[1:]
+		for len(a) > 2 && (a[0] == "--update-registry" || a[0] == "--force") {
+			if a[0] == "--force" {
+				forceMove = true
+			} else {
+				updateRegistry = true
+			}
+			a = a[1:]
 		}
 		if len(a) != 2 {
 			usage()
@@ -59,9 +64,10 @@ func usage() {
   cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
                                   report AppData folders with no installed app;
                                   --clean --yes sends folders of level good or higher to the Recycle Bin (dry run without --yes)
-  cleanvibe move [--update-registry] <appdir> <newdir>
+  cleanvibe move [--update-registry] [--force] <appdir> <newdir>
                                   move app, leave a junction at the old path;
-                                  --update-registry also rewrites InstallLocation to the new path
+                                  --update-registry also rewrites InstallLocation to the new path;
+                                  --force moves even a folder with a driver, boot service, AppX package or anti-cheat (warns)
   cleanvibe undo [<appdir>]       undo a move; no argument: repair unfinished moves and list moves
   cleanvibe rules [--json] | --check <file>
                                   list built-in and user rules (admin ones marked); --check validates a rules file`)
