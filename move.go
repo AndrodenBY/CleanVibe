@@ -31,25 +31,35 @@ var (
 	driveType   = windows.GetDriveType
 )
 
-// sameVolume compares drive letters (case-insensitive).
+// sameVolume compares volumes, not drive letters (see move_path.go).
 // It is a var so tests can force the copy path (temp folders are all on one drive).
-var sameVolume = func(a, b string) bool {
-	return strings.EqualFold(filepath.VolumeName(a), filepath.VolumeName(b))
-}
+var sameVolume = defaultSameVolume
 
-// pathRules holds the checks that need no disk access.
+// pathRules holds the checks that need no disk access except resolving the paths.
+// src and dst are made canonical (8.3 names, \\?\ prefix and junctions resolved) before any rule runs.
 func pathRules(src, dst string) error {
+	if v := filepath.VolumeName(dst); len(v) != 2 || v[1] != ':' { // raw check first: no disk access for UNC paths
+		return fmt.Errorf("target must be on a local drive letter, not %q", dst)
+	}
+	if err := systemPath(src); err != nil { // as typed: also refuses what cannot be resolved (WindowsApps: access denied)
+		return err
+	}
+	src, err := finalPath(src)
+	if err != nil {
+		return err
+	}
+	if dst, err = finalPath(dst); err != nil {
+		return err
+	}
 	if filepath.Dir(src) == src {
 		return fmt.Errorf("refusing to move a drive root")
 	}
-	for _, bad := range []string{os.Getenv("WINDIR"), `C:\Program Files\WindowsApps`} {
-		if bad != "" && underOrEq(src, bad) {
-			return fmt.Errorf("refusing to move system path %s", src)
-		}
+	if err := systemPath(src); err != nil {
+		return err
 	}
 	for _, root := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"),
 		os.Getenv("ProgramData"), os.Getenv("SystemDrive") + `\Users`} {
-		if root != `\Users` && strings.EqualFold(src, filepath.Clean(root)) {
+		if root != `\Users` && strings.EqualFold(src, canonOrRaw(root)) {
 			return fmt.Errorf("refusing to move %s itself, move a folder inside it", src)
 		}
 	}
@@ -88,6 +98,14 @@ func moveCtx(ctx context.Context, src, dst string) error {
 		return err
 	}
 	if err := preflight(src, dst); err != nil {
+		return err
+	}
+	// From here on use the real paths. preflight proved src is a plain folder, so this is not a junction.
+	var err error
+	if src, err = finalPath(src); err != nil {
+		return err
+	}
+	if dst, err = finalPath(dst); err != nil {
 		return err
 	}
 	if err := checkNotRunning(src); err != nil {
@@ -249,5 +267,15 @@ func undoMoveCtx(ctx context.Context, path string) error {
 	}
 	r.set(stUndone)
 	fmt.Printf("undone. %s is a normal folder again\n", r.Src)
+	return nil
+}
+
+// systemPath refuses p when it is under %WINDIR% or WindowsApps (roots resolved the same way).
+func systemPath(p string) error {
+	for _, bad := range []string{os.Getenv("WINDIR"), `C:\Program Files\WindowsApps`} {
+		if bad != "" && underOrEq(p, canonOrRaw(bad)) {
+			return fmt.Errorf("refusing to move system path %s", p)
+		}
+	}
 	return nil
 }
