@@ -1,0 +1,47 @@
+# par clean: remove finished worktrees and branches
+
+Command: `scripts/par.ps1 clean [-Apply] [-MainBranch main]`
+
+The default is a dry run. It prints a table and changes nothing.
+
+## Decisions
+
+| Decision | Meaning |
+|---|---|
+| `REMOVE` | The branch is merged into `main`. The tree has no uncommitted and no untracked files. The ledger does not say `working`. |
+| `KEEP, unmerged` | The branch has commits that are not in `main`. |
+| `KEEP, dirty` | The tree has uncommitted or untracked files. |
+| `KEEP, working` | The ledger (`.par/state.json`) has this worktree or branch with state `working`. |
+| `KEEP, current` | This is the worktree that you run the command from. |
+| `KEEP, locked` | `git worktree lock` was used on it. |
+| `KEEP, unknown` | The state cannot be read, or HEAD is detached. |
+| `PRUNE, delete branch` | The folder was deleted by hand and the branch is merged. |
+| `PRUNE, keep branch` | The folder was deleted by hand and the branch is not merged or is `working`. |
+
+The main checkout is never listed.
+
+## What `-Apply` does
+
+1. Reads each `REMOVE` row again. It skips the row if the state changed.
+2. Runs `git worktree remove <path>` (never `--force`), then `git branch -d <branch>` (never `-D`).
+3. Runs `git worktree prune`.
+4. Runs `git branch -d` for the branches of `PRUNE, delete branch` rows, if they are still merged.
+
+It never pushes. It never deletes remote branches, tags or stashes.
+If the ledger is damaged, `-Apply` removes nothing and exits with code 2. The dry run still prints the table.
+A failed git command is printed, counted, and gives exit code 1.
+
+## Self-test
+
+`powershell -File scripts/par/clean.ps1 -SelfTest`
+
+It builds a temporary repo with worktrees for AC1 to AC7, runs the checks, and deletes the repo.
+It uses no network and never touches the real repo. (`par.ps1 -SelfTest` is the dispatcher's own test.)
+
+## Limits
+
+- "Merged" means reachable from `main`. A squash-merged branch looks unmerged, so it stays in the table for you to decide.
+- A new worktree that has no commit yet is at the `main` tip. It counts as merged, and it is clean until the session writes a file. A live session in such a worktree looks like `REMOVE` unless the ledger marks it `working`. Record every session in the ledger (rule 5), and read the table before `-Apply`.
+- The script does not check which process uses a folder. Windows makes `git worktree remove` fail on a folder in use, and the script reports that failure.
+- `git worktree prune` runs on all stale entries of the repo, not only those in the table.
+- `git branch -d` runs in the main checkout. It refuses a branch that is not merged into the branch checked out there.

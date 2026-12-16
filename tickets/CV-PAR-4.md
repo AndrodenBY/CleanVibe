@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | shared |
 | **Labels** | process, powershell, tooling, safety |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | User request: clean up unused worktrees after sessions finish. At the time of writing the repo had 19 worktrees and 12 `claude/*` branches. |
 | **Depends on** | CV-PAR-1 (dispatcher, `common.ps1`) |
 | **Files** | `scripts/par/clean.ps1` (new), `docs/parallel-work/clean.md` (new) |
@@ -46,6 +46,6 @@ Out of scope: deleting session records in the app, and unmerged work (the user d
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified: first dry run on the real repo, reading the table only.
-- Known limits: "merged" means reachable from `main`. A squash-merged branch looks unmerged, so it stays and is listed for the user.
+- What changed: `scripts/par/clean.ps1` (dry run by default, `-Apply`, `-SelfTest`, `-MainBranch`, `-Root`) and `docs/parallel-work/clean.md`. The ledger is read from the main checkout and from the current repo root. A damaged ledger makes `-Apply` refuse. Each REMOVE row is checked again just before the change.
+- How it was verified: `powershell -File scripts/par/clean.ps1 -SelfTest` builds a temp repo for AC1 to AC7 and passes. First dry run on the real repo (no `-Apply`), reading the table only. gofmt, go vet and `go test -short ./...` run at the end.
+- Known limits: "merged" means reachable from `main`. A squash-merged branch looks unmerged, so it stays and is listed for the user. A fresh worktree with no commit and no file looks merged and clean, so only the ledger protects a live session there. The script does not read the working directory of other processes. Detached worktrees are always KEEP, unknown. `par.ps1 -SelfTest` is the dispatcher's own test: run the clean test as `scripts/par/clean.ps1 -SelfTest`.
