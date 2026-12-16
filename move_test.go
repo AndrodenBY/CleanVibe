@@ -25,6 +25,8 @@ import (
 func isolate(t *testing.T) (uninstallPath string) {
 	t.Helper()
 	jp := filepath.Join(t.TempDir(), "moves.json")
+	oU := updateRegistry
+	updateRegistry = true // legacy tests cover the opt-in rewrite; CV-MOVE-9 tests set false
 	oJ, oR, oS, oM, oRm, oD, oV, oH, oF := journalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, freeBytes
 	journalPath = func() string { return jp }
 	base := `Software\CleanVibeTest-` + strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -34,6 +36,7 @@ func isolate(t *testing.T) (uninstallPath string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		updateRegistry = oU
 		journalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, freeBytes = oJ, oR, oS, oM, oRm, oD, oV, oH, oF
 		registry.DeleteKey(registry.CURRENT_USER, uninstallPath+`\App`)
 		registry.DeleteKey(registry.CURRENT_USER, uninstallPath)
@@ -213,5 +216,97 @@ func TestMove_JunctionFailRollbackFailKeepsCopy(t *testing.T) {
 	}
 	if lastState(t) == stRolledBack {
 		t.Fatal("state must not be rolled_back")
+	}
+}
+
+// CV-MOVE-9 AC1: default move leaves InstallLocation alone and journals the entry.
+func TestMove9_DefaultKeepsRegistry(t *testing.T) {
+	up := isolate(t)
+	updateRegistry = false
+	crossVol(t)
+	_, src, dst := plan(t)
+	registerApp(t, up, src)
+	if err := move(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if installLoc(t, up) != src {
+		t.Fatalf("InstallLocation changed to %q", installLoc(t, up))
+	}
+	rs := readJournal(t)
+	if len(rs) != 1 || rs[0].State != stDone || len(rs[0].Reg) != 1 || rs[0].Reg[0].Value != src {
+		t.Fatalf("journal = %+v", rs)
+	}
+	if err := undo([]string{src}); err != nil || installLoc(t, up) != src {
+		t.Fatalf("undo: %v, loc %q", err, installLoc(t, up))
+	}
+}
+
+// CV-MOVE-9 AC2 (positive) and AC3 (negative: write fails, move still completes with a warning).
+func TestMove9_UpdateRegistryOptIn(t *testing.T) {
+	up := isolate(t)
+	crossVol(t)
+	_, src, dst := plan(t)
+	registerApp(t, up, src)
+	if err := move(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if installLoc(t, up) != dst {
+		t.Fatalf("InstallLocation = %q, want %q", installLoc(t, up), dst)
+	}
+	if rs := readJournal(t); rs[0].Reg[0].Value != src {
+		t.Fatalf("old value not journaled: %+v", rs[0].Reg)
+	}
+}
+
+func TestMove9_UpdateRegistryReadOnlyWarns(t *testing.T) {
+	up := isolate(t)
+	crossVol(t)
+	_, src, dst := plan(t)
+	registerApp(t, up, src)
+	o := setInstallLocation
+	setInstallLocation = func(regChange, string) error { return errors.New("access denied") }
+	t.Cleanup(func() { setInstallLocation = o })
+	var err error
+	out := captureOut(func() { err = move(src, dst) })
+	if err != nil || lastState(t) != stDone || !isJunction(src) {
+		t.Fatalf("move did not complete: %v", err)
+	}
+	contains(t, out, "warning: could not update registry")
+	if installLoc(t, up) != src {
+		t.Fatal("registry changed despite failure")
+	}
+}
+
+// CV-MOVE-9 AC4: a record from the old version (value rewritten to dst) still undoes.
+func TestMove9_OldRecordUndoRestores(t *testing.T) {
+	up := isolate(t)
+	updateRegistry = false // the new default must not stop undo of old records
+	crossVol(t)
+	_, src, dst := plan(t)
+	os.RemoveAll(src)
+	mkApp(t, dst)
+	makeJunction(src, dst)
+	registerApp(t, up, dst) // what the old version left behind
+	r := rec(src, dst, stDone, false)
+	r.Reg = []regChange{{"HKCU", up + `\App`, src}}
+	if err := r.save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := undo([]string{src}); err != nil {
+		t.Fatal(err)
+	}
+	if installLoc(t, up) != src {
+		t.Fatalf("not restored: %q", installLoc(t, up))
+	}
+}
+
+// Negative for AC4: a value the user changed after the move is not overwritten.
+func TestMove9_UndoKeepsForeignValue(t *testing.T) {
+	up := isolate(t)
+	registerApp(t, up, `E:\user\other`)
+	r := &record{Dst: `D:\dst`, Reg: []regChange{{"HKCU", up + `\App`, `C:\src`}}}
+	regRestore(r)
+	if installLoc(t, up) != `E:\user\other` {
+		t.Fatal("foreign value overwritten")
 	}
 }

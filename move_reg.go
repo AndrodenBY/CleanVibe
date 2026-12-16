@@ -52,7 +52,8 @@ func findInstallLocations(dir string) (out []regChange) {
 	return
 }
 
-func setInstallLocation(c regChange, val string) error {
+// setInstallLocation is a var so tests can simulate a read-only key.
+var setInstallLocation = func(c regChange, val string) error {
 	k, err := registry.OpenKey(hiveKey(c.Hive), c.Key, registry.SET_VALUE)
 	if err != nil {
 		return err

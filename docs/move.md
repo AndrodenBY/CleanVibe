@@ -23,7 +23,7 @@ The journal gets a record first. Then:
 1. Create the parent of the target.
 2. Rename the source to the target. No data is copied.
 3. Create a junction at the old path.
-4. Update the registry and finish.
+4. Record the registry entries (rewrite them only with `--update-registry`) and finish.
 
 If the rename fails (a file is in use), the move is marked `rolledback`. If the junction fails, the folder is renamed back.
 
@@ -36,7 +36,7 @@ If the rename fails (a file is in use), the move is marked `rolledback`. If the 
 | 2b | Verify: the sorted list of relative paths and file sizes of source and target must be equal. A source that contains a link is refused before the copy, because `/XJ` would skip it. On a mismatch the partial target is removed. | `copied` |
 | 3 | Rename the source to `<appdir>.cleanvibe-old`. This fails if any file inside is in use. Ctrl+C is ignored from here. | `renamed` |
 | 3b | Create a junction at the old path that points to the target. | `linked` |
-| 4 | Update the registry: for each uninstall entry whose `InstallLocation` is the old path, write the new path. The old value is saved in the journal. Then delete the `.cleanvibe-old` backup. | `done` |
+| 4 | Registry: for each uninstall entry whose `InstallLocation` is the old path, save the entry and its old value in the journal. By default the value is not changed, the junction is the single source of truth. With `move --update-registry` the new path is written as well. Then delete the `.cleanvibe-old` backup. | `done` |
 
 The backup of the original data stays until the last step. A failure before step 4 leaves the original folder in place or restores it.
 
@@ -59,7 +59,7 @@ States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`
 | Ctrl+C during the copy | Target removed, source untouched | None. |
 | Rename fails ("app is in use") | Target removed, source untouched | Close the program that holds a file open and retry. |
 | Junction fails | Source renamed back, target removed | Check the rights on the parent folder and retry. |
-| Registry update fails | Move is complete, a warning prints | Run as admin and use `undo` then `move` again, or edit `InstallLocation` by hand. |
+| Registry update fails (only with `--update-registry`) | Move is complete, a warning prints | Run as admin and use `undo` then `move --update-registry` again, or edit `InstallLocation` by hand. |
 | Backup not fully removed | Move is complete, a warning prints | Delete `<appdir>.cleanvibe-old` by hand. |
 | Crash or power loss | Depends on the state | Run `cleanvibe undo` with no argument (or any `move`). It repairs: state `linked` with a junction is finished. An earlier state is rolled back. If it cannot, it prints what to fix by hand. |
 | Undo: target missing, no junction, app running | Nothing changed | Fix the cause. `undo` refuses with a message. |
@@ -71,7 +71,7 @@ States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`
 1. Checks that the old path is a junction, the target exists, nothing runs from the target and (different drive) the old drive has space.
 2. Removes the junction only (never the target).
 3. Same drive: renames the target back. Different drive: copies back with the same verified copy, then removes the target.
-4. Restores the registry values, but only where the value still equals the target path.
+4. Restores the registry values, but only where the value still equals the target path. Records made without `--update-registry` have nothing to restore. Records made by older versions (value rewritten) still restore.
 
 If a step fails after the junction was removed, CleanVibe creates the junction again.
 
@@ -82,7 +82,7 @@ If a step fails after the junction was removed, CleanVibe creates the junction a
 - **Alternate data streams.** Not copied.
 - **ACLs and owner.** DACL, attributes and times are copied. Owner and audit entries are copied only when you run as admin.
 - **Apps that check their own path.** Some apps read the real path (not the junction) and compare it with a stored value. Some licence checks and updaters do this. Use `undo` if the app complains.
-- **Other registry keys.** Only `InstallLocation` of uninstall entries is changed. Shortcuts, App Paths, file associations and `Run` keys keep the old path and rely on the junction.
+- **Other registry keys.** By default no registry value is changed. With `--update-registry` only `InstallLocation` of uninstall entries is changed. Shortcuts, App Paths, file associations and `Run` keys keep the old path and rely on the junction.
 - **Drive removed or offline.** If the target drive is missing, the junction is broken and the app does not start.
 - **Installers and updaters.** An update can replace the junction with a real folder. Check the old path after a big update.
 - **Backups and antivirus.** Some tools follow the junction and count the data twice.

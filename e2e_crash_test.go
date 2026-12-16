@@ -65,8 +65,8 @@ func TestE2ECrashRecovery(t *testing.T) {
 				if got := e2eRunFake(t, e.src); got != "hello-data|deep-data" {
 					t.Fatalf("app prints %q", got)
 				}
-				if got := e.installLoc(); !strings.EqualFold(got, e.dst) {
-					fail("registry %q after finish", got)
+				if got := e.installLoc(); !strings.EqualFold(got, e.src) {
+					fail("registry %q after finish, want it unchanged", got)
 				}
 			default:
 				t.Fatal("source is neither a plain folder nor a junction")
