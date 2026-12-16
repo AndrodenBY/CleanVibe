@@ -359,6 +359,7 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 		extra[i].Exes = exeNames(extra[i].Dir)
 	}
 	c := newScoreCtx(append(list[:len(list):len(list)], extra...), gone, time.Now())
+	c.ix.addPathOwners(pathOwners())
 	res := c.findOrphans(local, roaming, min)
 	if clean {
 		orphansClean(w, res, yes, userdata)

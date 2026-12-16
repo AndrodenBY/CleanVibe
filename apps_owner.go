@@ -48,9 +48,10 @@ type ownerKey struct {
 
 // ownerIndex maps name tokens (app name, publisher, exe name) to app names.
 type ownerIndex struct {
-	keys    []ownerKey
-	exes    map[string][]string // app name -> exe names of its install folder
-	aliases []ownerKey          // first word of an app name; checked after the real names
+	keys     []ownerKey
+	exes     map[string][]string // app name -> exe names of its install folder
+	aliases  []ownerKey          // first word of an app name; checked after the real names
+	pathToks map[string]string   // tool names found on %PATH%; exact match only
 }
 
 func newOwnerIndex(list []appInfo) *ownerIndex {
@@ -87,6 +88,9 @@ func (ix *ownerIndex) match(folder string) (app string, exact, ok bool) {
 		if k.tok == t && (len(t) >= 3) {
 			return k.app, true, true
 		}
+	}
+	if tool, ok := ix.pathToks[t]; ok {
+		return tool + " (on PATH)", true, true
 	}
 	if len(t) < 5 {
 		return "", false, false
@@ -150,6 +154,7 @@ func sharedOwnerIndex() *ownerIndex {
 			list[i].Exes = exeNames(list[i].Dir)
 		}
 		ownerIx = newOwnerIndex(list)
+		ownerIx.addPathOwners(pathOwners())
 	})
 	return ownerIx
 }
