@@ -49,17 +49,19 @@ type ownerKey struct {
 // ownerIndex maps name tokens (app name, publisher, exe name) to app names.
 type ownerIndex struct {
 	keys    []ownerKey
-	aliases []ownerKey // first word of an app name; checked after the real names
+	exes    map[string][]string // app name -> exe names of its install folder
+	aliases []ownerKey          // first word of an app name; checked after the real names
 }
 
 func newOwnerIndex(list []appInfo) *ownerIndex {
-	ix := &ownerIndex{}
+	ix := &ownerIndex{exes: map[string][]string{}}
 	add := func(tok, app string) {
 		if tok != "" {
 			ix.keys = append(ix.keys, ownerKey{tok, app})
 		}
 	}
 	for _, a := range list {
+		ix.exes[a.Name] = a.Exes
 		add(normName(a.Name), a.Name)
 		add(normName(a.Publisher), a.Name)
 		for _, e := range a.Exes {

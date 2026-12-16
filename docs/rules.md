@@ -19,6 +19,7 @@ Cleaning rules are a JSON array. The built-in list is `rules.json` in the reposi
 | `admin` | bool | no | `true`: skipped unless the terminal is elevated. |
 | `exes` | array of strings | no | Program names. The rule is skipped while one of them runs. |
 | `min_age_hours` | number | no | Files modified more recently than this stay. |
+| `chromium` | bool | no | `true`: see "Chromium rule" below. The `paths` must end in `\*`. |
 
 ## Kinds
 
@@ -35,6 +36,17 @@ Cleaning rules are a JSON array. The built-in list is `rules.json` in the reposi
 - Paths that do not exist are skipped.
 - With `each`, every path is combined with every sub folder. Example: paths `User Data\Default` and `User Data\Profile *` with each `Cache` and `GPUCache` gives four places.
 - A junction or symlink as the root of a `dir` or `walk` rule is never entered.
+
+## Chromium rule
+
+The built-in rule `chromium-universal-cache` cleans the caches of any Chromium or Electron app without a rule of its own. It is on by default (`safe`) and shows in the dry run as `Chromium app cache: <folder>`.
+
+- It looks only at the **first-level folders** of `%APPDATA%` and `%LOCALAPPDATA%`. Links are not entered.
+- A folder counts as Chromium when it has **at least 2** of `Local State`, `Preferences`, `Local Storage`, `Network` **and** a Chromium cache layout (`Cache\Cache_Data`, `Cache\index`, `Code Cache\js`, `Code Cache\wasm`, `GPUCache\index` or `GPUCache\data_0`). A folder called `Cache` alone is never touched.
+- It cleans only `Cache`, `Code Cache`, `GPUCache`, `DawnCache`, `DawnGraphiteCache`, `DawnWebGPUCache`, `GrShaderCache`, `ShaderCache` and `Crashpad\reports`. `Local Storage`, `IndexedDB`, `Session Storage` and `Cookies` stay.
+- The rule is skipped for an app while `<folder name>.exe` runs (also without spaces) or while an exe from the install folder of the installed app that owns the folder (`ownerOf`) runs.
+- A built-in rule for the same folder (for example `code`) wins, so nothing is counted twice. The keep list, the deny list and the dry run work as for other rules.
+- To turn it off, replace it with a user rule of the same `id` whose path does not exist.
 
 ## Examples
 
@@ -68,6 +80,14 @@ Replace a built-in rule. This one makes the Windows temp rule need an admin term
 ```json rules
 [
   {"id":"temp-windows","name":"Windows Temp files","kind":"dir","paths":["%WINDIR%\\Temp"],"safe":true,"admin":true,"min_age_hours":24}
+]
+```
+
+Turn the Chromium rule off (same `id`, a path that does not exist):
+
+```json rules
+[
+  {"id":"chromium-universal-cache","name":"Chromium app cache","kind":"dir","paths":["%APPDATA%\\CleanVibe\\no-such-folder"]}
 ]
 ```
 
