@@ -34,6 +34,16 @@ Names: every branch and session name follows [parallel-work/naming.md](parallel-
    1. A session that needs a file outside its `Files` list stops and asks.
    2. Or it adds the file to the ticket with a reason, and says so in its report.
 
+## Session clean-up
+
+Details: [parallel-work/sessions.md](parallel-work/sessions.md).
+
+1. Record every session with `plan -Note <ticket> session <id>`.
+2. After each merge, run `scripts/par.ps1 sessions`. It only lists.
+3. Show the list to the user. Delete the DELETE sessions with the app's delete call. The user approves each delete.
+4. Delete sessions first, then run `par clean -Apply`. The app then removes the worktree and no locked folder blocks the clean.
+5. A session with live work is never in the DELETE list.
+
 ## Ticket fields
 
 - `Files`: paths only, one per line or comma-separated. No prose, no `(new)`. Paths are relative to the repo root.
