@@ -45,6 +45,8 @@ func main() {
 		err = rulesCmd(os.Args[2:])
 	case "undo":
 		err = undo(os.Args[2:])
+	case "corral":
+		err = corralCmd(os.Args[2:], os.Stdout)
 	case "doctor":
 		err = doctor(os.Args[2:])
 	default:
@@ -76,6 +78,7 @@ func usage() {
                                   --update-registry also rewrites InstallLocation to the new path;
                                   --keep-backup keeps <appdir>.cleanvibe-old after the move (different drive only; doctor --purge-old removes it)
                                   --force moves even a folder with a driver, boot service, AppX package or anti-cheat (warns)
+  cleanvibe corral --scan         list loose files in app roots that belong together (read only)
   cleanvibe undo [<appdir>]       undo a move; no argument: repair unfinished moves and list moves
   cleanvibe doctor [--purge-old [--yes]]
                                   check finished moves and corrals against the disk (reports only; exit 1 on a problem);

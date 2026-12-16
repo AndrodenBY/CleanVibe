@@ -12,6 +12,7 @@ All tests live in one Go package (`package main`). The test name tells the featu
 | Clean | `clean`, safety list, recycle bin, Chromium | `go test -run '^(Test\|Fuzz)Clean_' .` |
 | Apps | `apps`, installs, snapshots, Steam, owners | `go test -run '^(Test\|Fuzz)Apps_' .` |
 | Orphans | `orphans`, `orphans --clean` | `go test -run '^(Test\|Fuzz)Orphans_' .` |
+| Corral | `corral --scan` | `go test -run '^(Test\|Fuzz)Corral_' .` |
 | Scan | the shared scan and its output | `go test -run '^(Test\|Fuzz)Scan_' .` |
 | Rules | `rules.json`, rules command, rule docs | `go test -run '^(Test\|Fuzz)Rules_' .` |
 | CLI | arguments, usage, version, exit codes | `go test -run '^(Test\|Fuzz)CLI_' .` |

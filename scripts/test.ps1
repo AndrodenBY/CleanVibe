@@ -26,6 +26,7 @@ $FeatureFiles = [ordered]@{
     Clean   = @('clean*.go')
     Apps    = @('apps*.go')
     Orphans = @('orphans*.go')
+    Corral  = @('corral*.go')
     Scan    = @('clean.go', 'clean_test.go')                 # scan code lives in clean.go
     Rules   = @('clean_rules*.go', 'docs_rules_test.go', 'rules.json', 'docs/rules.md')
     CLI     = @('main*.go', 'version*.go')
