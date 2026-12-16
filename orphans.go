@@ -362,7 +362,7 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 	return
 }
 
-const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]  (report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin, but skips class userdata unless --include-userdata)"
+const orphansUsage = "usage: cleanvibe orphans [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]  (--home audits %USERPROFILE% folders, report only; report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin, but skips class userdata unless --include-userdata)"
 
 func parseOrphanArgs(args []string) (min int, snap string, err error) {
 	min = lvWeak
@@ -399,11 +399,13 @@ func orphans() error {
 }
 
 func orphansCmd(args []string, w io.Writer, local, roaming string) error {
-	allowOffline := false
+	allowOffline, home := false, false
 	var kept []string
 	for _, a := range args {
 		if a == "--allow-offline-roots" {
 			allowOffline = true
+		} else if a == "--home" {
+			home = true
 		} else {
 			kept = append(kept, a)
 		}
@@ -411,6 +413,9 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 	clean, yes, userdata, args, err := splitCleanFlags(kept)
 	if err != nil {
 		return err
+	}
+	if home && (clean || len(args) > 0 || len(kept) > 1 || allowOffline) {
+		return fmt.Errorf("--home is a report on its own and takes no other flag. %s", orphansUsage)
 	}
 	min, snap, err := parseOrphanArgs(args)
 	if err != nil {
@@ -448,6 +453,10 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 	}
 	c := newScoreCtx(append(list[:len(list):len(list)], extra...), gone, time.Now())
 	c.ix.addPathOwners(pathOwners())
+	if home {
+		printHomeAudit(w, homeAudit(c.ix, c.apps, os.Getenv("USERPROFILE")))
+		return nil
+	}
 	res := c.findOrphans(local, roaming, min)
 	if clean {
 		orphansClean(w, res, yes, userdata)
