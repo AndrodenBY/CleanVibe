@@ -102,6 +102,15 @@ func moveCtx(ctx context.Context, src, dst string) error {
 		return moveSame(rec)
 	}
 	size := dirSize(src)
+	if linked, extra, unknown := hardLinks(src); linked > 0 || unknown > 0 {
+		if linked > 0 {
+			fmt.Printf("warning: %d hard-linked files will be copied as full files (+%s extra, links are lost)\n", linked, human(extra))
+		}
+		if unknown > 0 {
+			fmt.Printf("warning: could not check %d files for hard links\n", unknown)
+		}
+		size += extra
+	}
 	fmt.Printf("[1/4] checking space: %s needed\n", human(needBytes(size)))
 	if err := checkSpace(dst, size); err != nil {
 		return err
