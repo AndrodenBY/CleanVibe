@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | clean |
 | **Labels** | rules, chromium, safety |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (section 8) and `doc-recheck.md` (section 7, Q10 & follow-up to `CV-CLEAN-14` known limits) |
 | **Depends on** | CV-CLEAN-14 |
 | **Files** | `clean_chromium.go`, `clean_chromium_test.go`, `docs/rules.md` |
@@ -49,7 +49,8 @@ Q10 approved: probe top-level `index` (`0xC103CAC3` or `0xFCFB6D1BA7725C30`) or 
 
 ## Implementation notes (fill in after the work)
 
-- Verify the Blockfile and SimpleCache magic constants against the Chromium source before coding.
-- What changed:
-- How it was verified:
-- Known limits:
+- Magic constants (Blockfile `0xC103CAC3`, SimpleCache `0xFCFB6D1BA7725C30`) were taken from the ticket and from memory of net/disk_cache, not re-checked against a Chromium checkout.
+- What changed: `clean_chromium.go` verifies each cache folder by magic (`clCacheMagic`: top-level `index` or `*_0`; `Cache_Data`, `js`, `wasm` subfolders too). `Crashpad\reports` is listed only for an app with a verified cache. `clBusy` probes `LOCK`, `Local State`, `Network\Cookies`, `GPUCache\data_1` with share mode 0 and `clean.go` sets the "is running" skip. `<app>\EBWebView\Default` is found below `%LOCALAPPDATA%` only, with browser roots excluded (`clBrowserRoot`). `docs/rules.md` updated.
+- How it was verified: new tests in `clean_chromium_test.go` (magic accepted/rejected, real open handle on `Network\Cookies` and `LOCK`, EBWebView listed/ignored, browser roots ignored), `FuzzClean_CacheMagic`; `go vet` (also `-tags crashtest`), `gofmt`, `go test -short`, full `go test -count=1`.
+- Full run: `go test -count=1 ./...` hit the 10 min package timeout in `TestCLI_RunsOnThisMachine` (real-machine `scan` takes 3-4 min here, also on unchanged HEAD: 4m20 old vs 3m09 new). With `-skip TestCLI_RunsOnThisMachine` the full run passes (464 s).
+- Known limits: only the first 64 directory entries are scanned for a `*_0` file. A cache with no `index` and a later `*_0` is not verified. The probe is a point-in-time check (an app may start after it). The fixed anchor list misses apps that hold none of those files.

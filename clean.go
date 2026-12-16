@@ -63,6 +63,9 @@ func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
 				if r.Safe {
 					it.Kind = "safe"
 				}
+				if a.Busy != "" { // an anchor file is held open: the app runs even if its exe is unknown
+					it.Skip = a.Name + " is running (" + filepath.Base(a.Busy) + " is locked), close it and try again"
+				}
 				all = append(all, ps...)
 				it.measure(keep)
 				items = append(items, it)
