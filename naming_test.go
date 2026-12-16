@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-var testNameRe = regexp.MustCompile(`^(Test|Fuzz)(Move|Clean|Apps|Orphans|Scan|Rules|CLI|Shared)_[A-Za-z0-9]`)
+var testNameRe = regexp.MustCompile(`^(Test|Fuzz)(Move|Clean|Apps|Orphans|Corral|Scan|Rules|CLI|Shared)_[A-Za-z0-9]`)
 
 // CV-QA-7 AC-T: every top-level Test and Fuzz function starts with a feature prefix,
 // so `go test -run '^Test<Feature>_'` finds all tests of a feature.
@@ -33,7 +33,7 @@ func TestShared_TestNamesHaveFeaturePrefix(t *testing.T) {
 			}
 			n := fd.Name.Name
 			if (strings.HasPrefix(n, "Test") || strings.HasPrefix(n, "Fuzz")) && !testNameRe.MatchString(n) {
-				t.Errorf("%s: %s needs the name Test<Feature>_<Case> (features: Move Clean Apps Orphans Scan Rules CLI Shared)", f, n)
+				t.Errorf("%s: %s needs the name Test<Feature>_<Case> (features: Move Clean Apps Orphans Corral Scan Rules CLI Shared)", f, n)
 			}
 		}
 	}
