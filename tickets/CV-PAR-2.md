@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | shared |
 | **Labels** | process, powershell, tooling |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | User request: be sure that sessions work in parallel only when safe |
 | **Depends on** | CV-PAR-1 (dispatcher and `common.ps1`) |
 | **Files** | `scripts/par/plan.ps1` (new), `docs/parallel-work/plan.md` (new) |
@@ -43,6 +43,7 @@ Out of scope: starting sessions, and any git change (CV-PAR-3 and 4).
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
+- What changed: new `scripts/par/plan.ps1` (plan, `-Ledger`, `-Note <ticket> <field> <value>`, `-SelfTest`) and `docs/parallel-work/plan.md`. `ledger` and `note` are options of `plan`, because the dispatcher runs one script per command name. Options go before `-Note`. A dependency whose Status starts with `Done` counts as done. A dependency that is not Done and not plannable makes the ticket "not plannable".
+- How it was verified: `powershell -ExecutionPolicy Bypass -File scripts/par/plan.ps1 -SelfTest` covers AC1 to AC7 with fixtures in a temp folder (also in PowerShell 7). `par.ps1 plan`, `plan -Ledger` and `plan -Note` ran through the dispatcher against a temp ledger and the real tickets. `gofmt -l` (clean), `go vet ./...` (ok) and `go test -short ./...` (ok) pass.
+- Self-test note (AC-T): `par.ps1 plan -SelfTest` runs the dispatcher self-test, because `par.ps1` binds `-SelfTest` first. Run the plan self-test as `scripts/par/plan.ps1 -SelfTest`. A hook in `par.ps1` would fix this (not in this ticket's Files).
 - Known limits: the plan is only as good as the `Files` lists. CV-PAR-3 checks the real diff against them.
