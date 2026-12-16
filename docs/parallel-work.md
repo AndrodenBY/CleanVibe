@@ -4,6 +4,8 @@ Past waves failed in five ways: a session edited files outside its ticket's `Fil
 
 Tools: `scripts/par.ps1 <command>` (commands live in `scripts/par/`). State lives in `.par/state.json` (ignored by git) and in the ticket files.
 
+Names: every branch and session name follows [parallel-work/naming.md](parallel-work/naming.md).
+
 ## The six rules
 
 1. **One worktree per writer.**
@@ -41,6 +43,8 @@ Tools: `scripts/par.ps1 <command>` (commands live in `scripts/par/`). State live
 
 ```
 Implement tickets/<CV-KEY-n>.md in your own worktree, cut from the current main tip.
+
+Branch and session name: start the session with `branch_name` and `name` from `scripts/par.ps1 name <kind> <ticket>`.
 
 Scope: change only the files in the ticket's Files field. If you need another file, stop and ask,
 or add it to the ticket with a reason and say so in your report.
