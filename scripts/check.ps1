@@ -28,5 +28,5 @@ if (-not $SkipRace) {
     # -race needs cgo and gcc on PATH
     Step 'go test -race' { $env:CGO_ENABLED = '1'; go test -race -count=1 ./... }
 }
-Step "go test -count=$Runs (flaky run)" { go test -count=$Runs -timeout 60m ./... }
+Step "go test -count=$Runs (flaky run)" { go test "-count=$Runs" -timeout 60m ./... }
 Write-Host 'ALL CHECKS PASSED'
