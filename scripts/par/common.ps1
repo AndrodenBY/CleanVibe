@@ -29,6 +29,21 @@
 #     Writes {"version":1,"entries":{...}} to a temp file in the same folder, then renames
 #     it over the target. Creates the folder. It overwrites without a check: callers read
 #     with Read-Ledger first and stop when Ok is $false, so a damaged file is not lost silently.
+#
+# Get-BranchInfo -Branch <name>     (CV-PAR-5, naming scheme: docs/parallel-work/naming.md)
+#     Parses a branch name "claude/<slug>-<6 hex>" into a hashtable:
+#       Branch (the input), Kind ('t','fix','test','spike','merge','docs','tmp' or $null),
+#       Key (upper case ticket key such as CV-PAR-2, or $null), Detail (string or $null),
+#       Suffix (the 6 hex digits or $null), Known (bool).
+#     Slug grammar: <kind>-<key>[-<detail>]  or, for merge, docs and tmp, <kind>[-<key>][-<detail>].
+#     Kinds t, fix, test and spike need a key. Known is $false (and the other fields are $null)
+#     for every other name: old random names, 'main', 'merge/wave3', an empty or null input.
+#     It never throws.
+#
+# ConvertTo-BranchSlug -Text <string> [-MaxLength <int>]
+#     Lower-cases the text, turns every run of characters outside a-z0-9 into one hyphen,
+#     removes edge hyphens, cuts to -MaxLength (default 40) and removes a trailing hyphen
+#     left by the cut. Returns '' when nothing is left. Never throws.
 
 function Get-RepoRoot {
     param([string]$From = $PSScriptRoot)
@@ -107,4 +122,34 @@ function Write-Ledger {
     $tmp = "$Path.$PID.tmp"
     [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding($false)))
     Move-Item -LiteralPath $tmp -Destination $Path -Force
+}
+
+function ConvertTo-BranchSlug {
+    param([AllowNull()][AllowEmptyString()][string]$Text, [int]$MaxLength = 40)
+    if (-not $Text) { return '' }
+    $s = ($Text.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+    if ($MaxLength -lt 1) { return '' }
+    if ($s.Length -gt $MaxLength) { $s = $s.Substring(0, $MaxLength).TrimEnd('-') }
+    return $s
+}
+
+function Get-BranchInfo {
+    param([AllowNull()][AllowEmptyString()][string]$Branch)
+    $info = @{ Branch = $Branch; Kind = $null; Key = $null; Detail = $null; Suffix = $null; Known = $false }
+    if (-not $Branch) { return $info }
+    $m = [regex]::Match($Branch, '^claude/(?<slug>[a-z0-9]+(?:-[a-z0-9]+)*)-(?<suffix>[0-9a-f]{6})$')
+    if (-not $m.Success) { return $info }
+    $k = [regex]::Match($m.Groups['slug'].Value, '^(?<kind>t|fix|test|spike|merge|docs|tmp)(?:-(?<rest>.+))?$')
+    if (-not $k.Success) { return $info }
+    $kind = $k.Groups['kind'].Value
+    $rest = $k.Groups['rest'].Value
+    $key = $null
+    $kr = [regex]::Match($rest, '^(?<key>cv-[a-z]+-\d+)(?:-(?<detail>.+))?$')
+    if ($kr.Success) { $key = $kr.Groups['key'].Value.ToUpperInvariant(); $rest = $kr.Groups['detail'].Value }
+    if (-not $key -and $kind -in 't', 'fix', 'test', 'spike') { return $info }
+    $info.Kind = $kind; $info.Key = $key
+    $info.Detail = $(if ($rest) { $rest } else { $null })
+    $info.Suffix = $m.Groups['suffix'].Value
+    $info.Known = $true
+    return $info
 }
