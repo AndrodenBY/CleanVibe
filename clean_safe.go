@@ -217,7 +217,7 @@ func clDenied(p string) bool {
 	if len(p) <= 3 { // drive root
 		return true
 	}
-	env := func(k string) string { return strings.ToLower(filepath.Clean(os.Getenv(k))) }
+	env := func(k string) string { return clNorm(os.Getenv(k)) } // same form as p: 8.3 expanded
 	valid := func(s string) bool { return s != "." && len(s) > 3 }
 	prof := env("USERPROFILE")
 	exact := []string{env("SystemDrive") + `\`, env("PUBLIC"), env("ProgramData"), env("APPDATA"), env("LOCALAPPDATA"), filepath.Dir(env("LOCALAPPDATA"))}
@@ -246,6 +246,22 @@ func clDenied(p string) bool {
 		return true
 	}
 	return false
+}
+
+// clCanonUnder: p is root or below it, both in the clNorm form.
+func clCanonUnder(p, root string) bool { return underOrEq(clNorm(p), clNorm(root)) }
+
+// clDeniedReal denies p when its lexical path or its real path (ancestor junctions and symlinks
+// resolved, a leaf link followed) is denied. An error means the real path is unknown: the caller skips.
+func clDeniedReal(p string) (bool, error) {
+	if clDenied(p) {
+		return true, nil
+	}
+	fp, err := finalPath(p)
+	if err != nil {
+		return true, err
+	}
+	return clDenied(fp), nil
 }
 
 // clNorm gives one comparable form: no \\?\ prefix, 8.3 short names turned into long names, cleaned, lower case.
@@ -303,7 +319,7 @@ func clLoadKeep(file string) []string {
 
 func clKept(p string, keep []string) bool {
 	for _, k := range keep {
-		if underOrEq(clNorm(p), clNorm(k)) {
+		if clCanonUnder(p, k) {
 			return true
 		}
 	}

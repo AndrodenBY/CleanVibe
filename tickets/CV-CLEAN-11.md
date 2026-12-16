@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | clean |
 | **Labels** | safety, windows |
-| **Status** | To Do |
+| **Status** | In Review |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | CV-MOVE-10 |
 | **Files** | `clean_safe.go` (`clDenied`, `clNorm`), `clean_safe_test.go`, `fuzz_clean_test.go` |
@@ -42,6 +42,6 @@
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: `clDenied` now normalises every env root with `clNorm` (8.3 expanded). New `clCanonUnder` (also used by `clKept`) and `clDeniedReal` (`clean_safe.go`). `clItem.run` (`clean.go`, not in the ticket file list: the walk start is there) runs `clDeniedReal` once per rule root: lexical path and `finalPath` both go through `clDenied`; denied is counted in `Denied`, an unresolvable root is counted in `Errors` and skipped. Test helper `clJunction` had a doubled backslash in the `\??\` target, so test junctions were dangling; fixed.
+- How it was verified: new tests `TestDeniedEnvRoot83` (AC1, skips when 8.3 is off), `TestRootViaAncestorJunctionDenied` (AC2/AC3, fake WINDIR in a temp folder), `TestRootUnresolvableSkipped` (AC4), `TestCanonJunctionVsPlainPath` (AC5/AC6 junction part), `FuzzCanonicalUnderOrEq` (AC-F, 8.3 seed, 20 s fuzz run clean). vet, vet crashtest, short and full test runs green.
+- Known limits: `finalPathOf` (`move_path.go`) opens without `FILE_FLAG_OPEN_REPARSE_POINT`, so a leaf junction is followed (stricter for the deny check; a leaf link root is still skipped as link when its target is allowed). Not changed because move_path.go is outside the ticket files and move code relies on it. A volume mount point is returned as typed (existing `\\?\Volume{` branch), a junction resolves to its drive path; no test for a real mount point (cannot create one safely). Per-file checks in the walk stay lexical (links are never entered). In Review: AC5 and AC6 are only partly covered (leaf junction handling, a real volume mount point is not tested).
