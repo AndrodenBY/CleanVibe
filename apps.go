@@ -77,7 +77,7 @@ func installedApps() []appInfo {
 	return list
 }
 
-const appsUsage = "usage: cleanvibe apps [--details] [--drives] [--snapshot <file>] | apps --recent [N] [--days D]"
+const appsUsage = "usage: cleanvibe apps [--details] [--drives] [--snapshot <file>] | apps --recent [N] [--days D] | apps --on-c"
 
 func parseAppsArgs(args []string) (details bool, snap string, err error) {
 	for i := 0; i < len(args); i++ {
@@ -102,6 +102,9 @@ func apps() error { return appsCmd(os.Args[2:], os.Stdout) }
 func appsCmd(args []string, w io.Writer) error {
 	if len(args) > 0 && args[0] == "--recent" {
 		return recentCmd(args[1:], w, time.Now())
+	}
+	if len(args) > 0 && args[0] == "--on-c" {
+		return onCCmd(args[1:], w)
 	}
 	drives := false
 	var rest []string
