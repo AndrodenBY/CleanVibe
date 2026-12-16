@@ -177,9 +177,16 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 func (o *clOpts) flush(st *clStats) {
 	for len(o.batch) > 0 {
 		n := min(len(o.batch), 300)
-		part := o.batch[:n]
+		part, skipped := recycleGuard(o.batch[:n])
 		o.batch = o.batch[n:]
-		paths := make([]string, n)
+		for _, s := range skipped { // CV-CLEAN-12: never let the shell delete for good
+			st.Errors++
+			st.Msgs = append(st.Msgs, "skipped "+s.path+": "+s.why)
+		}
+		if len(part) == 0 {
+			continue
+		}
+		paths := make([]string, len(part))
 		for i, b := range part {
 			paths[i] = b.path
 		}
