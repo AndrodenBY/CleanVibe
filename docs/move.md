@@ -92,3 +92,7 @@ If a step fails after the junction was removed, CleanVibe creates the junction a
 - Do not move a folder while the app runs.
 - Do not delete the target folder. The old path depends on it.
 - Do not move system folders. CleanVibe refuses the obvious ones, not all.
+
+## Single-instance lock
+
+`move`, `undo` and the crash recovery take an exclusive `LockFileEx` lock on `cleanvibe.lock`, in the same folder as the journal. A second run stops at once with "another cleanvibe move or undo is running" and exit code 1. It does not read or write the journal. Windows frees the lock when the process ends, so a killed run never leaves it stuck. The next run gets the lock and recovers the record. The PID check in recovery stays as a second guard. `apps`, `orphans`, `scan` and `clean` take no lock.

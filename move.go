@@ -94,6 +94,11 @@ func preflight(src, dst string) error {
 
 func moveCtx(ctx context.Context, src, dst string) error {
 	src, dst = filepath.Clean(src), filepath.Clean(dst)
+	unlock, err := acquireLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := recoverMoves(); err != nil {
 		return err
 	}
@@ -216,6 +221,11 @@ func undoMove(path string) error {
 }
 
 func undoMoveCtx(ctx context.Context, path string) error {
+	unlock, err := acquireLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	src, err := filepath.Abs(path)
 	if err != nil {
 		return err

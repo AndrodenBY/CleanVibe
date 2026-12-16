@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"strconv"
+	"time"
 )
 
 // Test hooks for the end-to-end tests. They read three environment variables.
@@ -12,7 +13,8 @@ import (
 // move_testhook_off.go and ignores these variables.
 //
 //	CLEANVIBE_CRASH_AT=before-<state>|after-<state>  exit with code 3 at that journal step
-//	CLEANVIBE_FORCE_COPY=1                           treat every target as another drive (copy path)
+//	CLEANVIBE_HOLD_AT=before-<state>|after-<state>   sleep 5 minutes at that step (lock stays held)
+//	CLEANVIBE_FORCE_COPY=1                          treat every target as another drive (copy path)
 //	CLEANVIBE_FAKE_FREE=<bytes>                      report this many free bytes on the target drive
 func init() {
 	if os.Getenv("CLEANVIBE_FORCE_COPY") != "" {
@@ -29,5 +31,8 @@ func init() {
 func crashAt(step string) {
 	if os.Getenv("CLEANVIBE_CRASH_AT") == step {
 		os.Exit(3)
+	}
+	if os.Getenv("CLEANVIBE_HOLD_AT") == step {
+		time.Sleep(5 * time.Minute) // keeps the lock held until the test kills the process
 	}
 }
