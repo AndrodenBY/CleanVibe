@@ -10,7 +10,8 @@
 | **Status** | To Do → In Progress → In Review → Done |
 | **Source** | Report and section that suggested it, e.g. `reports/freemove.md` |
 | **Depends on** | Other ticket keys, or `none` |
-| **Files** | Files this ticket changes |
+| **Files** | Paths only, repo-relative, one per line or comma-separated. No prose. The scripts read this field |
+| **Wave** | A number. The wave plan sets it. Empty until then |
 
 ## Problem
 

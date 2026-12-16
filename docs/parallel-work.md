@@ -1,0 +1,73 @@
+# Parallel work: rules for many agent sessions
+
+Past waves failed in five ways: a session edited files outside its ticket's `Files` list, one session committed without approval, four tickets edited `move.go` at once, five sessions failed because the repo was not trusted, and the orchestrator ran out of context. These rules stop each of them.
+
+Tools: `scripts/par.ps1 <command>` (commands live in `scripts/par/`). State lives in `.par/state.json` (ignored by git) and in the ticket files.
+
+## The six rules
+
+1. **One worktree per writer.**
+   1. A session that writes files works in its own git worktree.
+   2. Cut the worktree from the current `main` tip.
+   3. Only read-only sessions share the main checkout.
+2. **At most 4 writers per wave.**
+   1. The app allows 5 working sessions. Keep one slot free.
+   2. Two tickets share a wave only if their `Files` sets do not overlap.
+   3. Two tickets share a wave only if neither depends on the other.
+   4. Set the `Wave` field on each ticket from the plan.
+3. **Writers never commit.**
+   1. A writer never runs `git commit`, `git push` or `git add -A`.
+   2. A writer leaves its files ready and reports.
+   3. The merge step commits, one commit per ticket: `[CV-KEY-n]: title`.
+   4. The user approves the wave's list of commits before the merge step.
+4. **Check before the wave starts.**
+   1. The repo is trusted in the app.
+   2. The session cap has room for the whole wave.
+   3. `main` is clean and the tickets are `To Do` with `Files` and `Wave` set.
+5. **The orchestrator keeps no state in its head.**
+   1. Write every session (ticket, id, branch, worktree, state) to `.par/state.json`.
+   2. Write results to the ticket files.
+   3. A new session can then resume from the ledger and the tickets.
+6. **Stay inside `Files`.**
+   1. A session that needs a file outside its `Files` list stops and asks.
+   2. Or it adds the file to the ticket with a reason, and says so in its report.
+
+## Ticket fields
+
+- `Files`: paths only, one per line or comma-separated. No prose, no `(new)`. Paths are relative to the repo root.
+- `Wave`: a number. The plan sets it. Leave it empty until then.
+
+## Brief for a writer session (copy and fill)
+
+```
+Implement tickets/<CV-KEY-n>.md in your own worktree, cut from the current main tip.
+
+Scope: change only the files in the ticket's Files field. If you need another file, stop and ask,
+or add it to the ticket with a reason and say so in your report.
+
+Rules:
+- Never commit, push, or run `git add -A`. Leave the files ready. The merge step commits.
+- Never run `clean --yes`, `orphans --clean --yes`, or a real `move` on real folders.
+  Tests use temp folders and CLEANVIBE_HOME.
+- Do not change the git identity. Add no Co-Authored-By line.
+- PowerShell may block scripts: use `powershell -ExecutionPolicy Bypass -File` for your own
+  runs only. Do not change any policy setting.
+
+Done when: every acceptance criterion in the ticket is verified, `gofmt -l .`, `go vet ./...`
+and `go test -short ./...` pass, and the ticket's "Implementation notes" are filled in.
+Set Status to Done only when verified.
+
+Report: files changed, what you verified, what you could not verify.
+```
+
+## Checklist for briefs
+
+A brief is incomplete if any line is missing. Check it before you start the session.
+
+- [ ] Names the ticket file.
+- [ ] Says "own worktree, from the current main tip".
+- [ ] States the scope: only the `Files` list, and what to do if another file is needed.
+- [ ] States the no-commit rule: never commit, push, or `git add -A`.
+- [ ] Forbids real destructive runs (`clean --yes`, `orphans --clean --yes`, real `move`).
+- [ ] States the done check (acceptance criteria, gofmt, vet, tests).
+- [ ] States what the report holds.
