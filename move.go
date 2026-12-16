@@ -304,6 +304,9 @@ func undoMoveCtx(ctx context.Context, path string) error {
 		return fmt.Errorf("no finished move recorded for %s", src)
 	}
 	if !isJunction(r.Src) {
+		if exists(r.Src) && exists(r.Dst) {
+			return fmt.Errorf("%s is not a junction (an updater replaced it with a real folder): refusing to overwrite it with the older copy at %s; run cleanvibe doctor", r.Src, r.Dst)
+		}
 		return fmt.Errorf("%s is not a junction, nothing to undo", r.Src)
 	}
 	if !exists(r.Dst) {

@@ -41,6 +41,8 @@ func main() {
 		err = rulesCmd(os.Args[2:])
 	case "undo":
 		err = undo(os.Args[2:])
+	case "doctor":
+		err = doctor(os.Args[2:])
 	default:
 		usage()
 	}
@@ -69,6 +71,9 @@ func usage() {
                                   --update-registry also rewrites InstallLocation to the new path;
                                   --force moves even a folder with a driver, boot service, AppX package or anti-cheat (warns)
   cleanvibe undo [<appdir>]       undo a move; no argument: repair unfinished moves and list moves
+  cleanvibe doctor [--purge-old [--yes]]
+                                  check finished moves and corrals against the disk (reports only; exit 1 on a problem);
+                                  --purge-old lists leftover .cleanvibe-old folders, --yes removes them
   cleanvibe rules [--json] | --check <file>
                                   list built-in and user rules (admin ones marked); --check validates a rules file`)
 	os.Exit(2)
