@@ -127,7 +127,7 @@ func TestOrphansCleanQuotaLines(t *testing.T) {
 			t.Cleanup(func() { clRecycleFn = old })
 			fakeCap(t, c.capacity, 0, c.err)
 			var w bytes.Buffer
-			orphansClean(&w, []orphan{{Path: d, Size: 50, Level: lvGood}}, true)
+			orphansClean(&w, []orphan{{Path: d, Size: 50, Level: lvGood, Class: clsCache}}, true, false)
 			if (len(got) == 1) != c.wantRecycled || !strings.Contains(w.String(), c.wantText) {
 				t.Fatalf("got=%v\n%s", got, w.String())
 			}
