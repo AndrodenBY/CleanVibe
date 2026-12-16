@@ -24,6 +24,8 @@ func mk(t *testing.T, p string, size int) {
 func onCRun(t *testing.T, la string, reg []appInfo, offC func(string) bool, args ...string) (string, error) {
 	t.Helper()
 	t.Setenv("LOCALAPPDATA", la)
+	t.Setenv("USERPROFILE", t.TempDir()) // CV-APPS-13: no real giants in the report
+	t.Setenv("PROGRAMDATA", t.TempDir())
 	oi, oo, os_ := installedAppsFn, offCFn, listServicesFn
 	t.Cleanup(func() { installedAppsFn, offCFn, listServicesFn = oi, oo, os_ })
 	installedAppsFn = func() []appInfo { return reg }

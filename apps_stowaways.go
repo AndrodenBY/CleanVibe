@@ -15,14 +15,17 @@ import (
 // CV-APPS-11: `apps --on-c` lists non-OS apps on C: by size with a move-safety tier.
 // SYSTEM-BOUND comes from moveBlockers (CV-MOVE-13); there is no second blocker list.
 
-const onCUsage = "usage: cleanvibe apps --on-c"
+const onCUsage = "usage: cleanvibe apps --on-c [--json]"
 
 // runtimeRe matches runtimes that other software needs (never listed as an app to move).
 var runtimeRe = regexp.MustCompile(`(?i)visual c\+\+|vc_?redist|\.net (core|runtime|desktop|framework|sdk)|microsoft \.net|aspnet|windows desktop runtime`)
 
 type stowaway struct {
-	Name, Dir, Tier, Note string
-	Size                  int64
+	Name string `json:"name"`
+	Dir  string `json:"dir"`
+	Tier string `json:"tier"`
+	Note string `json:"note,omitempty"`
+	Size int64  `json:"size"`
 }
 
 // offCFn reports whether dir is a junction that leads to a volume other than C: (0 B on C:). Seam for tests.
@@ -124,6 +127,9 @@ func stowaways() []stowaway {
 }
 
 func onCCmd(args []string, w io.Writer) error {
+	if len(args) == 1 && args[0] == "--json" {
+		return jsonOnC(w)
+	}
 	if len(args) > 0 {
 		return fmt.Errorf("unknown argument %q. %s", args[0], onCUsage)
 	}
@@ -133,5 +139,6 @@ func onCCmd(args []string, w io.Writer) error {
 			fmt.Fprintf(w, "            %s\n", s.Note)
 		}
 	}
+	printGiants(w, giants())
 	return nil
 }

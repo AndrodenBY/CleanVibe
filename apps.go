@@ -77,7 +77,7 @@ func installedApps() []appInfo {
 	return list
 }
 
-const appsUsage = "usage: cleanvibe apps [--details] [--drives] [--snapshot <file>] | apps --recent [N] [--days D] | apps --on-c"
+const appsUsage = "usage: cleanvibe apps [--details] [--drives] [--snapshot <file>] | apps --recent [N] [--days D] | apps --on-c [--json]"
 
 func parseAppsArgs(args []string) (details bool, snap string, err error) {
 	for i := 0; i < len(args); i++ {
