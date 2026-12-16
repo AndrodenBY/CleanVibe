@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // cleanSetup fakes the installed apps, the keep list, the busy test and the Recycle Bin.
@@ -60,7 +61,7 @@ func TestOrphansClean(t *testing.T) { // CV-ORPH-3
 	t.Run("AC3 below good given to the clean step is skipped", func(t *testing.T) {
 		_, local, _, rec := cleanSetup(t)
 		var w bytes.Buffer
-		orphansClean(&w, []orphan{{Path: filepath.Join(local, "WeakOne"), Level: lvWeak}}, true)
+		orphansClean(&w, []orphan{{Path: filepath.Join(local, "WeakOne"), Level: lvWeak, Class: clsCache}}, true, false)
 		if len(*rec) != 0 || !strings.Contains(w.String(), "skipped") || !strings.Contains(w.String(), "below good") {
 			t.Error(w.String())
 		}
@@ -88,8 +89,8 @@ func TestOrphansClean(t *testing.T) { // CV-ORPH-3
 	t.Run("AC6 missing folder", func(t *testing.T) {
 		_, local, _, rec := cleanSetup(t)
 		var w bytes.Buffer
-		res := []orphan{{Path: filepath.Join(local, "Gone"), Level: lvStrong}, {Path: filepath.Join(local, "GoodOne"), Level: lvGood}}
-		orphansClean(&w, res, true)
+		res := []orphan{{Path: filepath.Join(local, "Gone"), Level: lvStrong, Class: clsCache}, {Path: filepath.Join(local, "GoodOne"), Level: lvGood, Class: clsConfig}}
+		orphansClean(&w, res, true, false)
 		if len(*rec) != 1 || !strings.Contains(w.String(), "(missing)") {
 			t.Errorf("rec=%v\n%s", *rec, w.String())
 		}
@@ -102,7 +103,7 @@ func TestOrphansClean(t *testing.T) { // CV-ORPH-3
 			t.Skip("cannot make a junction: ", out)
 		}
 		var w bytes.Buffer
-		orphansClean(&w, []orphan{{Path: link, Level: lvStrong}}, true)
+		orphansClean(&w, []orphan{{Path: link, Level: lvStrong, Class: clsCache}}, true, false)
 		if _, err := os.Stat(target); err != nil || len(*rec) != 0 || !strings.Contains(w.String(), "not followed") {
 			t.Errorf("rec=%v\n%s", *rec, w.String())
 		}
@@ -140,4 +141,105 @@ func TestOrphansClean(t *testing.T) { // CV-ORPH-3
 func exec_mklink(link, target string) (string, error) {
 	out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
 	return string(out), err
+}
+
+func TestClassify(t *testing.T) { // CV-ORPH-5 AC-T, AC1, AC2, AC4
+	big := folderFacts{HasData: true, Size: 60 << 20}
+	for _, tc := range []struct {
+		name    string
+		path    string
+		roaming bool
+		f       folderFacts
+		want    string
+	}{
+		{"cache only", `C:\L\App`, false, folderFacts{OnlyCache: true}, clsCache},
+		{"cache in roaming stays cache", `C:\R\App`, true, folderFacts{OnlyCache: true}, clsCache},
+		{"settings file", `C:\L\App`, false, folderFacts{HasConfig: true}, clsConfig},
+		{"roaming", `C:\R\App`, true, folderFacts{}, clsConfig},
+		{"saves folder inside", `C:\L\App`, false, folderFacts{OnlyCache: true, HasSaves: true}, clsUserdata},
+		{"folder itself named Saves", `C:\L\Saves`, false, folderFacts{OnlyCache: true}, clsUserdata},
+		{"folder named Profile, roaming", `C:\R\profile`, true, folderFacts{}, clsUserdata},
+		{"big database", `C:\L\App`, false, folderFacts{OnlyCache: true, HasData: big.HasData, Size: big.Size}, clsUserdata},
+		{"small database is not userdata", `C:\L\App`, false, folderFacts{HasData: true, Size: 1 << 20, HasConfig: true}, clsConfig},
+		{"walk truncated", `C:\L\App`, false, folderFacts{OnlyCache: true, Truncated: true}, clsUserdata},
+		{"undecidable (empty facts)", `C:\L\App`, false, folderFacts{}, clsUserdata},
+	} {
+		if got := classify(tc.path, tc.roaming, tc.f); got != tc.want {
+			t.Errorf("%s: got %s want %s", tc.name, got, tc.want)
+		}
+	}
+	if evidenceOf([]orphanRec{{4, whyGone + "X (uninstalled)"}}) != evMatched || evidenceOf([]orphanRec{{1, "no installed app matches"}}) != evUnmatched {
+		t.Error("evidence")
+	}
+}
+
+func TestGatherFactsClassFlags(t *testing.T) {
+	root := t.TempDir()
+	ttouch(t, filepath.Join(root, "A", "Saves", "s1.dat"))
+	ttouch(t, filepath.Join(root, "B", "settings.json"))
+	ttouch(t, filepath.Join(root, "C", "Cache", "x.bin"))
+	if f := gatherFacts(filepath.Join(root, "A")); !f.HasSaves {
+		t.Error("A should have saves")
+	}
+	if f := gatherFacts(filepath.Join(root, "B")); f.HasSaves || !f.HasConfig {
+		t.Errorf("B %+v", f)
+	}
+	if f := gatherFacts(filepath.Join(root, "C")); f.HasSaves || f.HasConfig || !f.OnlyCache {
+		t.Errorf("C %+v", f)
+	}
+}
+
+func TestOrphansCleanUserdata(t *testing.T) { // CV-ORPH-5
+	t.Run("AC1 matched cache recycled, labels printed", func(t *testing.T) {
+		_, local, roaming, rec := cleanSetup(t)
+		snap := filepath.Join(t.TempDir(), "snap.json")
+		if err := writeSnapshot(snap, []appInfo{{Name: "Strong", Dir: `C:\PF\Strong`}}); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runClean(t, local, roaming, "--clean", "--yes", "--snapshot", snap)
+		if err != nil || !strings.Contains(strings.Join(*rec, "|"), "Strong") || !strings.Contains(out, "matched / cache") {
+			t.Errorf("%v rec=%v\n%s", err, *rec, out)
+		}
+	})
+	t.Run("AC2 saves skipped with reason; AC4 undecidable too", func(t *testing.T) {
+		_, local, roaming, rec := cleanSetup(t)
+		ttouch(t, filepath.Join(local, "GameX", "Saves", "slot1.dat"))
+		ttouch(t, filepath.Join(local, "Mystery", "blob.bin"))
+		for _, n := range []string{"GameX", "Mystery"} {
+			old := time.Now().Add(-400 * 24 * time.Hour)
+			filepath.WalkDir(filepath.Join(local, n), func(q string, d os.DirEntry, err error) error { os.Chtimes(q, old, old); return nil })
+		}
+		out, err := runClean(t, local, roaming, "--clean", "--yes")
+		got := strings.Join(*rec, "|")
+		if err != nil || strings.Contains(got, "GameX") || strings.Contains(got, "Mystery") || len(*rec) != 3 {
+			t.Fatalf("%v rec=%v\n%s", err, *rec, out)
+		}
+		if !strings.Contains(out, "user data, add --include-userdata") || !strings.Contains(out, "unmatched / userdata") {
+			t.Error(out)
+		}
+	})
+	t.Run("AC3 include-userdata recycles them", func(t *testing.T) {
+		_, local, roaming, rec := cleanSetup(t)
+		ttouch(t, filepath.Join(local, "GameX", "Saves", "slot1.dat"))
+		old := time.Now().Add(-400 * 24 * time.Hour)
+		filepath.WalkDir(filepath.Join(local, "GameX"), func(q string, d os.DirEntry, err error) error { os.Chtimes(q, old, old); return nil })
+		out, err := runClean(t, local, roaming, "--clean", "--yes", "--include-userdata")
+		if err != nil || !strings.Contains(strings.Join(*rec, "|"), "GameX") || len(*rec) != 4 {
+			t.Errorf("%v rec=%v\n%s", err, *rec, out)
+		}
+	})
+	t.Run("empty class is treated as userdata", func(t *testing.T) {
+		_, local, _, rec := cleanSetup(t)
+		var w bytes.Buffer
+		orphansClean(&w, []orphan{{Path: filepath.Join(local, "GoodOne"), Level: lvGood}}, true, false)
+		if len(*rec) != 0 || !strings.Contains(w.String(), "user data") {
+			t.Error(w.String())
+		}
+	})
+	t.Run("include-userdata without clean is an error", func(t *testing.T) {
+		_, local, roaming, _ := cleanSetup(t)
+		if _, err := runClean(t, local, roaming, "--include-userdata"); err == nil {
+			t.Error("want error")
+		}
+	})
 }

@@ -26,6 +26,47 @@ type folderFacts struct {
 	HasExe    bool // .exe or .dll inside
 	HasData   bool // .db / .sqlite inside
 	OnlyCache bool // every top-level entry is cache, log or temp like
+	HasConfig bool // settings file (.json .ini .cfg .conf .xml .yaml .yml .toml) inside
+	HasSaves  bool // a folder named save, saves, profile or documents inside
+	Truncated bool // the walk hit walkCap, so the facts are incomplete
+}
+
+// Evidence and data class labels. An undecidable class counts as userdata.
+const (
+	evMatched   = "matched" // an uninstalled snapshot entry matches the folder
+	evUnmatched = "unmatched"
+	clsCache    = "cache"
+	clsConfig   = "config"
+	clsUserdata = "userdata"
+	whyGone     = "belonged to "
+)
+
+var saveNames = map[string]bool{"save": true, "saves": true, "profile": true, "documents": true}
+
+// classify returns the data class of a folder from facts already gathered.
+func classify(path string, roaming bool, f folderFacts) string {
+	switch {
+	case f.HasSaves || saveNames[strings.ToLower(filepath.Base(path))]:
+		return clsUserdata
+	case f.HasData && f.Size > 50<<20:
+		return clsUserdata
+	case f.Truncated:
+		return clsUserdata // not all of it was seen
+	case f.OnlyCache:
+		return clsCache
+	case roaming || f.HasConfig:
+		return clsConfig
+	}
+	return clsUserdata // cannot decide
+}
+
+func evidenceOf(recs []orphanRec) string {
+	for _, r := range recs {
+		if strings.HasPrefix(r.Why, whyGone) {
+			return evMatched
+		}
+	}
+	return evUnmatched
 }
 
 const (
@@ -106,7 +147,7 @@ func (c *scoreCtx) scoreFolder(path string, roaming bool, f folderFacts) (recs [
 	}
 	for _, g := range c.gone {
 		if gt := normName(g.Name); gt != "" && len(gt) >= 3 && gt == tok {
-			recs = append(recs, orphanRec{4, "belonged to " + g.Name + " (uninstalled)"})
+			recs = append(recs, orphanRec{4, whyGone + g.Name + " (uninstalled)"})
 			break
 		}
 	}
@@ -141,7 +182,11 @@ func gatherFacts(p string) (f folderFacts) {
 			return nil
 		}
 		if n++; n > walkCap {
+			f.Truncated = true
 			return filepath.SkipAll
+		}
+		if d.IsDir() && q != p && saveNames[strings.ToLower(d.Name())] {
+			f.HasSaves = true
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
 			return filepath.SkipDir // junctions and links: never follow
@@ -156,6 +201,8 @@ func gatherFacts(p string) (f folderFacts) {
 		}
 		if !d.IsDir() {
 			switch strings.ToLower(filepath.Ext(q)) {
+			case ".json", ".ini", ".cfg", ".conf", ".xml", ".yaml", ".yml", ".toml":
+				f.HasConfig = true
 			case ".exe", ".dll":
 				f.HasExe = true
 			case ".db", ".sqlite", ".sqlite3":
@@ -176,10 +223,12 @@ func gatherFacts(p string) (f folderFacts) {
 }
 
 type orphan struct {
-	Path  string
-	Recs  []orphanRec
-	Level int
-	Size  int64
+	Path     string
+	Recs     []orphanRec
+	Level    int
+	Size     int64
+	Evidence string // evMatched or evUnmatched
+	Class    string // clsCache, clsConfig or clsUserdata
 }
 
 // candidates lists the folders to judge under a root. A vendor folder (the publisher of an
@@ -231,7 +280,7 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 				continue
 			}
 			if lv := levelOf(sumRecs(recs)); lv >= min {
-				res = append(res, orphan{p, recs, lv, f.Size})
+				res = append(res, orphan{p, recs, lv, f.Size, evidenceOf(recs), classify(p, r.roam, f)})
 			}
 		}
 	}
@@ -239,7 +288,7 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 	return
 }
 
-const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]  (report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin)"
+const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata]]  (report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin, but skips class userdata unless --include-userdata)"
 
 func parseOrphanArgs(args []string) (min int, snap string, err error) {
 	min = lvWeak
@@ -276,7 +325,7 @@ func orphans() error {
 }
 
 func orphansCmd(args []string, w io.Writer, local, roaming string) error {
-	clean, yes, args, err := splitCleanFlags(args)
+	clean, yes, userdata, args, err := splitCleanFlags(args)
 	if err != nil {
 		return err
 	}
@@ -302,16 +351,16 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 	c := newScoreCtx(list, gone, time.Now())
 	res := c.findOrphans(local, roaming, min)
 	if clean {
-		orphansClean(w, res, yes)
+		orphansClean(w, res, yes, userdata)
 		return nil
 	}
 	for _, o := range res {
-		fmt.Fprintf(w, "%+3d %-6s %10s  %s\n", sumRecs(o.Recs), levelNames[o.Level], human(o.Size), o.Path)
+		fmt.Fprintf(w, "%+3d %-6s %-9s %-8s %10s  %s\n", sumRecs(o.Recs), levelNames[o.Level], o.Evidence, o.Class, human(o.Size), o.Path)
 		var why []string
 		for _, r := range o.Recs {
 			why = append(why, fmt.Sprintf("%+d %s", r.Pts, r.Why))
 		}
-		fmt.Fprintf(w, "             %s\n", strings.Join(why, "; "))
+		fmt.Fprintf(w, "                                  %s\n", strings.Join(why, "; "))
 	}
 	fmt.Fprintf(w, "%d folders at level %s or higher. Nothing was changed.\n", len(res), levelNames[min])
 	return nil

@@ -21,20 +21,22 @@ var (
 	orphanBusyFn = orphanFolderBusy
 )
 
-// splitCleanFlags takes --clean and --yes out of args. The rest goes to parseOrphanArgs.
-func splitCleanFlags(args []string) (clean, yes bool, rest []string, err error) {
+// splitCleanFlags takes --clean, --yes and --include-userdata out of args. The rest goes to parseOrphanArgs.
+func splitCleanFlags(args []string) (clean, yes, userdata bool, rest []string, err error) {
 	for _, a := range args {
 		switch a {
 		case "--clean":
 			clean = true
 		case "--yes":
 			yes = true
+		case "--include-userdata":
+			userdata = true
 		default:
 			rest = append(rest, a)
 		}
 	}
-	if yes && !clean {
-		err = fmt.Errorf("--yes works only with --clean. %s", orphansUsage)
+	if (yes || userdata) && !clean {
+		err = fmt.Errorf("--yes and --include-userdata work only with --clean. %s", orphansUsage)
 	}
 	return
 }
@@ -64,7 +66,7 @@ func orphanFolderBusy(p string) bool {
 }
 
 // orphanVerdict says why a folder must not be recycled, or "" when it may.
-func orphanVerdict(o orphan, keep []string) string {
+func orphanVerdict(o orphan, keep []string, userdata bool) string {
 	fi, err := os.Lstat(o.Path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -75,6 +77,8 @@ func orphanVerdict(o orphan, keep []string) string {
 		return "link or not a folder, not followed"
 	case o.Level < lvGood:
 		return "below good, not touched"
+	case o.Class != clsCache && o.Class != clsConfig && !userdata:
+		return "user data, add --include-userdata" // an empty or unknown class counts as userdata
 	case clDenied(o.Path):
 		return "deny list"
 	case clKept(o.Path, keep):
@@ -86,13 +90,13 @@ func orphanVerdict(o orphan, keep []string) string {
 }
 
 // orphansClean prints one result line per folder, and with yes sends the good ones to the Recycle Bin.
-func orphansClean(w io.Writer, res []orphan, yes bool) {
+func orphansClean(w io.Writer, res []orphan, yes, userdata bool) {
 	keep := orphanKeepFn()
 	var done, skipped, failed int
 	var bytes int64
 	for _, o := range res {
 		verb, note := "would recycle", ""
-		if why := orphanVerdict(o, keep); why != "" {
+		if why := orphanVerdict(o, keep, userdata); why != "" {
 			verb, note = "skipped", " ("+why+")"
 			skipped++
 		} else if yes {
@@ -109,6 +113,7 @@ func orphansClean(w io.Writer, res []orphan, yes bool) {
 			bytes += o.Size
 		}
 		fmt.Fprintf(w, "%-13s %10s  %s%s\n", verb, human(o.Size), o.Path, note)
+		fmt.Fprintf(w, "              %s / %s\n", o.Evidence, o.Class)
 		var why []string
 		for _, r := range o.Recs {
 			why = append(why, fmt.Sprintf("%+d %s", r.Pts, r.Why))

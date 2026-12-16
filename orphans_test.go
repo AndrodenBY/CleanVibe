@@ -228,7 +228,7 @@ func setupTree(t *testing.T) (root, local, roaming string, now time.Time) {
 		}
 	}
 	ttouch(t, filepath.Join(local, "Strong", "Cache", "a.bin"))   // 1+2+2 = 5
-	ttouch(t, filepath.Join(local, "GoodOne", "notes.txt"))       // 1+2 = 3
+	ttouch(t, filepath.Join(local, "GoodOne", "notes.json"))      // 1+2 = 3
 	ttouch(t, filepath.Join(local, "WeakOne", "notes.txt"))       // fresh: 1
 	ttouch(t, filepath.Join(local, "BadOne", "x.dll"))            // fresh + dll: -2
 	ttouch(t, filepath.Join(local, "Microsoft", "Deep", "a.txt")) // deny
