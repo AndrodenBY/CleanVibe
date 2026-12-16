@@ -369,6 +369,9 @@ func cleanCmd(args []string) error {
 
 // clCleanWith runs clean for the given rules and machine facts (tests inject both).
 func clCleanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
+	if err := clNeedAdmin(f, env); err != nil {
+		return err
+	}
 	var use []clRule
 	notIncl := 0
 	for _, r := range rules {
@@ -380,7 +383,6 @@ func clCleanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 	}
 	items := clScanItems(use, f.all, env.Keep)
 	clPlan(items, env)
-	clWarnReboot(w, f, env)
 	rep := clExecute(items, f, env)
 	if !f.all {
 		rep.NotIncluded = notIncl
