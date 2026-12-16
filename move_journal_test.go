@@ -3,11 +3,13 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -623,5 +625,220 @@ func TestT4_N22_RegistryNonMatchingIgnored(t *testing.T) {
 	}
 	if installLoc(t, up) != `X:\somewhere\else` {
 		t.Fatal("unrelated entry changed")
+	}
+}
+
+// --- CV-MOVE-15: journal I/O hardening ---
+
+func writeRaw(t *testing.T, p, s string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMove15_AC1_SaveKeepsBak(t *testing.T) {
+	isolate(t)
+	r := newRecord(`C:\a`, `D:\a`, false)
+	if err := r.save(); err != nil {
+		t.Fatal(err)
+	}
+	r.State = stDone
+	if err := r.save(); err != nil {
+		t.Fatal(err)
+	}
+	p := journalPath()
+	if rs, err := parseJournal(p); err != nil || rs[0].State != stDone {
+		t.Fatalf("main: %v %+v", err, rs)
+	}
+	if rs, err := parseJournal(p + ".bak"); err != nil || rs[0].State != stCopying {
+		t.Fatalf("bak must hold the previous version: %v %+v", err, rs)
+	}
+}
+
+func TestMove15_AC1_BakNotOverwrittenByDamagedMain(t *testing.T) {
+	isolate(t)
+	p := journalPath()
+	if err := newRecord("a", "b", false).save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := newRecord("c", "d", false).save(); err != nil { // bak = 1 record
+		t.Fatal(err)
+	}
+	writeRaw(t, p, "{broken")
+	if err := WriteJSONAtomic(p, []byte("[]")); err != nil {
+		t.Fatal(err)
+	}
+	if rs, err := parseJournal(p + ".bak"); err != nil || len(rs) != 1 {
+		t.Fatalf("damaged main must not replace a good bak: %v %+v", err, rs)
+	}
+}
+
+func TestMove15_AC2_LoadFallsBackToBak(t *testing.T) {
+	for name, bad := range map[string]string{"empty": "", "truncated": `[{"id":"x","src":`} {
+		t.Run(name, func(t *testing.T) {
+			isolate(t)
+			p := journalPath()
+			r := rec(`C:\a`, `D:\a`, stCopied, false)
+			if err := r.save(); err != nil {
+				t.Fatal(err)
+			}
+			r.State = stDone
+			if err := r.save(); err != nil { // bak holds the "copied" record
+				t.Fatal(err)
+			}
+			writeRaw(t, p, bad)
+			rs, err := loadJournal()
+			if err != nil || len(rs) != 1 || rs[0].State != stCopied {
+				t.Fatalf("%v %+v", err, rs)
+			}
+		})
+	}
+}
+
+func TestMove15_AC2_RecoveryWorksFromBak(t *testing.T) {
+	isolate(t)
+	p := journalPath()
+	src := filepath.Join(t.TempDir(), "app")
+	os.MkdirAll(src, 0o755)
+	r := rec(src, src+"-dst", stCopying, true)
+	if err := r.save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := newRecord("x", "y", false).save(); err != nil { // makes a bak that holds r
+		t.Fatal(err)
+	}
+	writeRaw(t, p, "")
+	if err := recoverMoves(); err != nil {
+		t.Fatal(err)
+	}
+	if rs := readJournal(t); len(rs) == 0 || rs[0].State != stRolledBack {
+		t.Fatalf("%+v", rs)
+	}
+}
+
+func TestMove15_AC3_BothInvalidRefuses(t *testing.T) {
+	isolate(t)
+	p := journalPath()
+	writeRaw(t, p, "{bad")
+	writeRaw(t, p+".bak", "")
+	if _, err := loadJournal(); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("want a damaged error, got %v", err)
+	}
+	if err := newRecord("a", "b", false).save(); err == nil {
+		t.Fatal("save must refuse")
+	}
+	for f, want := range map[string]string{p: "{bad", p + ".bak": ""} {
+		if b, _ := os.ReadFile(f); string(b) != want {
+			t.Fatalf("%s was changed: %q", f, b)
+		}
+	}
+}
+
+func TestMove15_AC3_MissingBakAndDamagedMainRefuses(t *testing.T) {
+	isolate(t)
+	writeRaw(t, journalPath(), "{bad")
+	if _, err := loadJournal(); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestMove15_AC4_StaleTmp(t *testing.T) {
+	isolate(t)
+	p := journalPath()
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	stale := p + ".12345.tmp"
+	legacy := p + ".tmp"
+	fresh := p + ".999.tmp"
+	for _, f := range []string{stale, legacy, fresh} {
+		writeRaw(t, f, `[{"id":"evil","state":"done"}]`)
+	}
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(stale, old, old)
+	os.Chtimes(legacy, old, old)
+	if rs, err := loadJournal(); err != nil || rs != nil { // a lone tmp is never the journal
+		t.Fatalf("%v %+v", err, rs)
+	}
+	if err := newRecord("a", "b", false).save(); err != nil {
+		t.Fatal(err)
+	}
+	if exists(stale) || exists(legacy) {
+		t.Fatal("stale tmp files must be removed")
+	}
+	if !exists(fresh) {
+		t.Fatal("a young tmp may belong to a live writer and must stay")
+	}
+	if rs := readJournal(t); len(rs) != 1 || rs[0].ID == "evil" {
+		t.Fatalf("%+v", rs)
+	}
+}
+
+func fakeReplace(failures int, code error) (calls *int, restore func()) {
+	n := 0
+	orig := moveFileEx
+	moveFileEx = func(from, to *uint16, flags uint32) error {
+		n++
+		if flags != replaceFlags {
+			return errors.New("wrong flags")
+		}
+		if n <= failures {
+			return code
+		}
+		return orig(from, to, flags)
+	}
+	return &n, func() { moveFileEx = orig }
+}
+
+func tmpLeft(t *testing.T, p string) bool {
+	t.Helper()
+	ms, _ := filepath.Glob(p + ".*.tmp")
+	return len(ms) > 0
+}
+
+func TestMove15_AC5_TransientAccessDeniedRetries(t *testing.T) {
+	for _, code := range []error{windows.ERROR_ACCESS_DENIED, windows.ERROR_SHARING_VIOLATION} {
+		isolate(t)
+		p := journalPath()
+		calls, restore := fakeReplace(2, code)
+		err := WriteJSONAtomic(p, []byte(`["new"]`))
+		restore()
+		if err != nil || *calls != 3 {
+			t.Fatalf("%v: err=%v calls=%d", code, err, *calls)
+		}
+		if b, _ := os.ReadFile(p); string(b) != `["new"]` || tmpLeft(t, p) {
+			t.Fatalf("content %q or tmp left", b)
+		}
+	}
+}
+
+func TestMove15_AC6_AllAttemptsFail(t *testing.T) {
+	isolate(t)
+	p := journalPath()
+	writeRaw(t, p, `["old"]`)
+	calls, restore := fakeReplace(100, windows.ERROR_ACCESS_DENIED)
+	defer restore()
+	start := time.Now()
+	err := WriteJSONAtomic(p, []byte(`["new"]`))
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) || *calls != 5 {
+		t.Fatalf("err=%v calls=%d", err, *calls)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("retry not bounded: %v", d)
+	}
+	if b, _ := os.ReadFile(p); string(b) != `["old"]` || tmpLeft(t, p) {
+		t.Fatalf("old file changed (%q) or tmp left", b)
+	}
+}
+
+func TestMove15_OtherErrorNotRetried(t *testing.T) {
+	isolate(t)
+	p := journalPath()
+	calls, restore := fakeReplace(100, windows.ERROR_DISK_FULL)
+	defer restore()
+	if err := WriteJSONAtomic(p, []byte(`[]`)); err == nil || *calls != 1 {
+		t.Fatalf("err=%v calls=%d", err, *calls)
+	}
+	if tmpLeft(t, p) {
+		t.Fatal("tmp left")
 	}
 }
