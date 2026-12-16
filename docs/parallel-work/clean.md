@@ -1,6 +1,6 @@
 # par clean: remove finished worktrees and branches
 
-Command: `scripts/par.ps1 clean [-Apply] [-MainBranch main]`
+Command: `scripts/par.ps1 clean [-Apply] [-MainBranch main] [-Keep branch,branch]`
 
 The default is a dry run. It prints a table and changes nothing.
 
@@ -20,22 +20,39 @@ The default is a dry run. It prints a table and changes nothing.
 
 The main checkout is never listed.
 
+## Branch table
+
+A second table lists every local branch except `main`. It shows branches with and without a worktree. Only a branch without a worktree can be `REMOVE`.
+
+| Decision | Meaning |
+|---|---|
+| `REMOVE` | The branch is merged into `main` (`git merge-base --is-ancestor`). No worktree has it checked out. No ledger entry in state `planned`, `running`, `approved` or `working` names it. It is not in `-Keep`. |
+| `KEEP, unmerged` | The branch has commits that are not in `main`. |
+| `KEEP, worktree` | A worktree has the branch checked out. The reason column shows the path. The worktree table decides about it. |
+| `KEEP, ledger` | An active ledger entry names the branch. The reason column shows the state. |
+| `KEEP, listed` | You named the branch in `-Keep`. |
+| `KEEP, unknown` | The merge state cannot be read. |
+
+`-Keep` takes branch names, for example `-Keep claude/old-a1b2c3,release`. A listed branch is never deleted.
+`-Apply` runs `git branch -d` (never `-D`) for each `REMOVE` branch, after the worktree steps below. It builds the table again first, so a branch freed by a removed worktree is included. Local branches only: remote branches and tags are out of scope.
+
 ## What `-Apply` does
 
 1. Reads each `REMOVE` row again. It skips the row if the state changed.
 2. Runs `git worktree remove <path>` (never `--force`), then `git branch -d <branch>` (never `-D`).
 3. Runs `git worktree prune`.
 4. Runs `git branch -d` for the branches of `PRUNE, delete branch` rows, if they are still merged.
+5. Builds the branch table again and runs `git branch -d` for each `REMOVE` branch.
 
 It never pushes. It never deletes remote branches, tags or stashes.
-If the ledger is damaged, `-Apply` removes nothing and exits with code 2. The dry run still prints the table.
+If the ledger is damaged, `-Apply` removes no worktree and no branch and exits with code 2. The dry run still prints the table.
 A failed git command is printed, counted, and gives exit code 1.
 
 ## Self-test
 
 `powershell -File scripts/par/clean.ps1 -SelfTest`
 
-It builds a temporary repo with worktrees for AC1 to AC7, runs the checks, and deletes the repo.
+It builds a temporary repo with worktrees for AC1 to AC7 (worktrees) and the branch table, runs the checks, and deletes the repo.
 It uses no network and never touches the real repo. (`par.ps1 -SelfTest` is the dispatcher's own test.)
 
 ## Limits

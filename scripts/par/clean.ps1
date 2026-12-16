@@ -1,5 +1,5 @@
 # par clean (CV-PAR-4): remove finished worktrees and their merged branches, and nothing else.
-# Usage: scripts/par.ps1 clean [-Apply] [-MainBranch main]
+# Usage: scripts/par.ps1 clean [-Apply] [-MainBranch main] [-Keep branch,branch]
 #        scripts/par.ps1 clean -SelfTest
 # Default is a dry run: it prints a table and changes nothing.
 # -Apply removes only rows marked REMOVE (git worktree remove, never --force; git branch -d, never -D),
@@ -7,10 +7,13 @@
 # CV-PAR-7: each row shows the branch kind and ticket from Get-BranchInfo ('unknown name' when Known is false).
 # A tmp branch that is merged or has no commits of its own, with a clean tree, is a REMOVE candidate without a ledger entry.
 # The tmp rule never applies to a branch with an unknown name. Every other gate is unchanged.
+# CV-PAR-8: a second table lists local branches (not main) that have no worktree. REMOVE = merged into main, no worktree has it,
+# no ledger entry in state planned, running, approved or working names it, and it is not in -Keep. -Apply runs git branch -d on those.
 # Never pushes. Never touches remote branches, tags or stashes. Works in Windows PowerShell 5.1 and 7.
 param(
     [switch]$Apply,
     [string]$MainBranch = 'main',
+    [string[]]$Keep = @(),  # branches that are never deleted
     [string]$Root,          # repo to inspect (default: the repo of the current folder, else this script's repo). Used by the self-test.
     [switch]$SelfTest
 )
@@ -65,12 +68,13 @@ function Get-MergedState {
 function Get-WorkingSet {
     # Returns @{ Ok; Error; Paths (normalized); Branches } for ledger entries with state 'working'.
     param([string[]]$LedgerPaths, [string]$MainPath)
-    $res = @{ Ok = $true; Error = $null; Paths = @{}; Branches = @{} }
+    $res = @{ Ok = $true; Error = $null; Paths = @{}; Branches = @{}; Active = @{} }
     foreach ($lp in ($LedgerPaths | Select-Object -Unique)) {
         $l = Read-Ledger -Path $lp
         if (-not $l.Ok) { $res.Ok = $false; $res.Error = $l.Error; continue }
         foreach ($k in $l.Entries.Keys) {
             $e = $l.Entries[$k]
+            if ("$($e.state)" -in 'planned', 'running', 'approved', 'working' -and $e.branch) { $res.Active["$($e.branch)"] = "$($e.state)" }
             if ("$($e.state)" -ne 'working') { continue }
             if ($e.worktree) {
                 $wt = "$($e.worktree)"
@@ -126,10 +130,35 @@ function Get-CleanRows {
     , $rows
 }
 
+function Get-BranchRows {
+    # One row per local branch except main. REMOVE or KEEP, <why>. Reads only; changes nothing.
+    param([string]$Dir, [string]$Main, [string[]]$Keep, $Working)
+    $entries = Get-WorktreeEntries $Dir
+    $mainPath = $entries[0].Path
+    $checked = @{}
+    foreach ($e in $entries) { if ($e.Branch) { $checked[$e.Branch] = $e.Path } }
+    $r = Invoke-Git $Dir @('for-each-ref', '--format=%(refname:short)', 'refs/heads')
+    if ($r.Code -ne 0) { throw "git for-each-ref failed: $($r.Out -join ' ')" }
+    $rows = @()
+    foreach ($b in ($r.Out | Where-Object { $_ -and $_ -ne $Main })) {
+        $bi = Get-BranchInfo $b
+        $kind = if (-not $bi.Known) { 'unknown name' } elseif ($bi.Key) { "$($bi.Kind) $($bi.Key)" } else { $bi.Kind }
+        $merged = Get-MergedState $mainPath $b $Main
+        if ($Keep -contains $b) { $d = 'KEEP, listed'; $why = 'named in -Keep' }
+        elseif ($checked.ContainsKey($b)) { $d = 'KEEP, worktree'; $why = "checked out in $($checked[$b])" }
+        elseif ($Working.Active.ContainsKey($b)) { $d = 'KEEP, ledger'; $why = "ledger state is $($Working.Active[$b])" }
+        elseif ($merged -eq 'no') { $d = 'KEEP, unmerged'; $why = "has commits that are not in $Main" }
+        elseif ($merged -ne 'yes') { $d = 'KEEP, unknown'; $why = 'cannot read merge state' }
+        else { $d = 'REMOVE'; $why = 'merged, no worktree, no active ledger entry' }
+        $rows += [pscustomobject]@{ Decision = $d; Branch = $b; Kind = $kind; Reason = $why; Action = $(if ($d -eq 'REMOVE') { 'REMOVE' } else { 'KEEP' }) }
+    }
+    , $rows
+}
+
 function Invoke-Clean {
-    # Returns @{ Rows; Failures; Refused }. Prints actions with Write-Host.
-    param([string]$Dir, [string]$Main, [bool]$DoApply, [string[]]$ProtectPaths)
-    $res = @{ Rows = @(); Failures = 0; Refused = $null }
+    # Returns @{ Rows; BranchRows; Failures; Refused }. Prints actions with Write-Host.
+    param([string]$Dir, [string]$Main, [bool]$DoApply, [string[]]$ProtectPaths, [string[]]$Keep = @())
+    $res = @{ Rows = @(); BranchRows = @(); Failures = 0; Refused = $null }
     if ((Invoke-Git $Dir @('rev-parse', '--verify', '--quiet', "refs/heads/$Main")).Code -ne 0) {
         $res.Refused = "Branch '$Main' does not exist."; return $res
     }
@@ -142,6 +171,7 @@ function Invoke-Clean {
         $res.Refused = $working.Error
     }
     $res.Rows = Get-CleanRows $Dir $Main $ProtectPaths $working
+    $res.BranchRows = Get-BranchRows $Dir $Main $Keep $working
     if (-not $DoApply -or $res.Refused) { return $res }
 
     foreach ($row in $res.Rows) {
@@ -169,7 +199,21 @@ function Invoke-Clean {
         if ($b.Code -ne 0) { Write-Host "FAILED branch -d $($row.BranchName): $($b.Out -join ' ')"; $res.Failures++ }
         else { Write-Host "deleted branch $($row.BranchName)" }
     }
+    # CV-PAR-8: branches without a worktree. Build the table again: the steps above freed some branches.
+    $res.BranchRows = Get-BranchRows $Dir $Main $Keep $working
+    foreach ($row in $res.BranchRows) {
+        if ($row.Action -ne 'REMOVE') { continue }
+        $b = Invoke-Git $mainPath @('branch', '-d', $row.Branch)
+        if ($b.Code -ne 0) { Write-Host "FAILED branch -d $($row.Branch): $($b.Out -join ' ')"; $res.Failures++ }
+        else { Write-Host "deleted branch $($row.Branch)" }
+    }
     $res
+}
+
+function Show-BranchRows($rows) {
+    Write-Host ''
+    if (-not $rows -or @($rows).Count -eq 0) { Write-Host 'No other local branches.'; return }
+    ($rows | Format-Table Decision, Branch, Kind, Reason -AutoSize | Out-String -Width 400).TrimEnd() | Write-Host
 }
 
 function Show-Rows($rows) {
@@ -270,11 +314,38 @@ function Invoke-SelfTest {
         Check 'PAR-7 -Apply removed the merged and the empty tmp branch' (($branches -notcontains 'claude/tmp-empty-aaaaaa') -and ($branches -notcontains 'claude/tmp-merged-bbbbbb') -and -not (Test-Path -LiteralPath (& $w7 'tmp-empty-aaaaaa')))
         Check 'PAR-7 -Apply kept the unmerged, dirty and unknown-name tmp branches' (($branches -contains 'claude/tmp-unmerged-cccccc') -and ($branches -contains 'claude/tmp-dirty-dddddd') -and ($branches -contains 'claude/tmp-x') -and (Test-Path -LiteralPath (& $w7 'tmp-unmerged-cccccc')))
 
+        # CV-PAR-8: branches without a worktree
+        $tree = @(& $g $m @('rev-parse', 'main^{tree}'))[0]
+        $unm = @(& $g $m @('commit-tree', $tree, '-p', 'main', '-m', 'only here'))[0]
+        foreach ($n in 'nw-merged', 'nw-ledger-planned', 'nw-ledger-running', 'nw-ledger-approved', 'nw-keep') { & $g $m @('branch', "b-$n", 'main') }
+        & $g $m @('branch', 'b-nw-unmerged', $unm)
+        Write-Ledger -Path (Join-Path $m '.par/state.json') -Entries ([ordered]@{
+            'CV-T-1' = @{ state = 'working'; branch = 'b-working'; worktree = (& $wt 'working') }
+            'CV-T-2' = @{ state = 'planned'; branch = 'b-nw-ledger-planned' }
+            'CV-T-3' = @{ state = 'running'; branch = 'b-nw-ledger-running' }
+            'CV-T-4' = @{ state = 'approved'; branch = 'b-nw-ledger-approved' } })
+        $before = & $snapshot
+        $r = Invoke-Clean -Dir $m -Main 'main' -DoApply $false -ProtectPaths @($m) -Keep @('b-nw-keep')
+        Check 'PAR-8 AC1 merged branch without worktree is REMOVE' ((& $row $r.BranchRows 'b-nw-merged').Decision -eq 'REMOVE')
+        Check 'PAR-8 AC1 dry run deleted nothing' ((& $snapshot) -eq $before)
+        Check 'PAR-8 AC3 unmerged branch is KEEP, unmerged' ((& $row $r.BranchRows 'b-nw-unmerged').Decision -eq 'KEEP, unmerged')
+        Check 'PAR-8 AC4 merged branch with a worktree is KEEP, with reason' (((& $row $r.BranchRows 'b-dirty').Decision -eq 'KEEP, worktree') -and (& $row $r.BranchRows 'b-dirty').Reason)
+        Check 'PAR-8 AC4 planned, running, approved ledger entries are KEEP, ledger' (@('planned', 'running', 'approved' | Where-Object { (& $row $r.BranchRows "b-nw-ledger-$_").Decision -ne 'KEEP, ledger' }).Count -eq 0)
+        Check 'PAR-8 AC5 -Keep branch is KEEP' ((& $row $r.BranchRows 'b-nw-keep').Action -eq 'KEEP')
+        Check 'PAR-8 AC5 main is not listed' (@($r.BranchRows | Where-Object { $_.Branch -eq 'main' }).Count -eq 0)
+        $r = Invoke-Clean -Dir $m -Main 'main' -DoApply $true -ProtectPaths @($m) -Keep @('b-nw-keep')
+        $branches = @(& $g $m @('branch', '--format=%(refname:short)'))
+        Check 'PAR-8 AC2 -Apply deleted the merged branch' (($branches -notcontains 'b-nw-merged') -and $r.Failures -eq 0)
+        Check 'PAR-8 AC3 -Apply kept the unmerged branch' ($branches -contains 'b-nw-unmerged')
+        Check 'PAR-8 AC4 -Apply kept worktree and ledger branches' (($branches -contains 'b-dirty') -and ($branches -contains 'b-nw-ledger-planned') -and ($branches -contains 'b-nw-ledger-running') -and ($branches -contains 'b-nw-ledger-approved'))
+        Check 'PAR-8 AC5 -Apply kept -Keep branch and main' (($branches -contains 'b-nw-keep') -and ($branches -contains 'main'))
+
         # damaged ledger: dry run shows the table, -Apply refuses and removes nothing
         & $g $m @('worktree', 'add', '-q', '-b', 'b-late', (Join-Path $tmp 'wt-late'), 'main')
         Set-Content (Join-Path $m '.par/state.json') '{ not json'
         $r = Invoke-Clean -Dir $m -Main 'main' -DoApply $true -ProtectPaths @($m)
-        Check 'damaged ledger: -Apply refused' ([bool]$r.Refused -and (Test-Path -LiteralPath (Join-Path $tmp 'wt-late')))
+        & $g $m @('branch', 'b-nw-late', 'main')
+        Check 'damaged ledger: -Apply refused' ([bool]$r.Refused -and (Test-Path -LiteralPath (Join-Path $tmp 'wt-late')) -and (@(& $g $m @('branch', '--format=%(refname:short)')) -contains 'b-nw-late'))
     } finally {
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -295,8 +366,9 @@ else {
         if ($t.Code -eq 0 -and $t.Out.Count) { $protect += $t.Out[0] }
     }
 }
-$result = Invoke-Clean -Dir $dir -Main $MainBranch -DoApply $Apply.IsPresent -ProtectPaths $protect
+$result = Invoke-Clean -Dir $dir -Main $MainBranch -DoApply $Apply.IsPresent -ProtectPaths $protect -Keep $Keep
 Show-Rows $result.Rows
+Show-BranchRows $result.BranchRows
 if ($result.Refused) {
     if ($Apply) { Write-Host "Nothing removed: $($result.Refused)"; exit 2 }
     Write-Host "Warning: $($result.Refused)"
