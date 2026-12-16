@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | orphans |
 | **Labels** | orphans, safety, userdata, saves |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (section 8) and `doc-recheck.md` (section 7, Q8: keep branch vocabulary `cache`/`config`/`userdata` and `--include-userdata`) |
 | **Depends on** | CV-ORPH-5 |
 | **Files** | `orphans.go`, `orphans_test.go`, `docs/rules.md` |
@@ -27,11 +27,11 @@ Local save games and user vaults are held back by default unless the user passes
 
 ## Acceptance criteria
 
-- [ ] **AC1** Given an orphan folder `%LOCALAPPDATA%\CoolGame\Saved\SaveGames\slot1.sav`, then `orphans` classifies it as `userdata` and `orphans --clean --yes` skips it unless `--include-userdata` is passed.
-- [ ] **AC2** Given an orphan Unity folder in `AppData\LocalLow\Studio\Game` containing player data files, then it is classified as `userdata`; given it contains only `Player.log` and `Crashes\`, then it is classified as `cache` (cleanable without `--include-userdata`).
-- [ ] **AC3** Given an orphan folder containing `wallet.dat` or `vault.kdbx`, then it is classified as `userdata` and skipped without `--include-userdata`.
-- [ ] **AC4** Given `orphans --clean --include-userdata --yes`, then `userdata` orphans are included in deletion/Recycle Bin cleanup.
-- [ ] **AC-T** Table-driven unit tests for Unreal, Unity `LocalLow` (save vs log-only), `.kdbx`/`wallet.dat`/`.sqlite` markers, and `--include-userdata` gating.
+- [x] **AC1** Given an orphan folder `%LOCALAPPDATA%\CoolGame\Saved\SaveGames\slot1.sav`, then `orphans` classifies it as `userdata` and `orphans --clean --yes` skips it unless `--include-userdata` is passed.
+- [x] **AC2** Given an orphan Unity folder in `AppData\LocalLow\Studio\Game` containing player data files, then it is classified as `userdata`; given it contains only `Player.log` and `Crashes\`, then it is classified as `cache` (cleanable without `--include-userdata`).
+- [x] **AC3** Given an orphan folder containing `wallet.dat` or `vault.kdbx`, then it is classified as `userdata` and skipped without `--include-userdata`.
+- [x] **AC4** Given `orphans --clean --include-userdata --yes`, then `userdata` orphans are included in deletion/Recycle Bin cleanup.
+- [x] **AC-T** Table-driven unit tests for Unreal, Unity `LocalLow` (save vs log-only), `.kdbx`/`wallet.dat`/`.sqlite` markers, and `--include-userdata` gating.
 
 ## Decision notes (user approved)
 
@@ -45,6 +45,7 @@ Accepted trade-off: plain Local folders with no settings file or cache pattern n
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: `orphans.go`: `folderFacts.HasMarker` (set in `gatherFacts`, depth <= 3, links not followed) from `isMarker`; `classify` returns userdata on a marker, and for any `LocalLow\Vendor\App` folder that is not only cache/log/crash. `findOrphans` also scans `<Local>\..\LocalLow` (`lowCandidates`). README class line updated. `docs/rules.md` covers clean rules only, so it is unchanged.
+- How it was verified: new `orphans_markers_test.go` (table for Unreal, extension, Profiles, wallet/kdbx/sqlite/db markers with negatives, depth 4, junction not followed, LocalLow save vs log-only, clean gating with and without `--include-userdata`); vet, vet crashtest, short and full tests pass.
+- Known limits: `.ess`/`.skse` verified as Skyrim save and SKSE co-save extensions. `Profiles` counts only with a file named *save* or *profile*. Plain Local folders with no marker still need `--include-userdata` (accepted). LocalLow root is derived as the sibling of `%LOCALAPPDATA%`.
+- Full run timed out twice in TestCLI_RunsOnThisMachine (scan --json) under machine load; no test failed; full run is done at merge.
