@@ -317,7 +317,7 @@ func clShort(t *testing.T, p string) string {
 	return s
 }
 
-func TestDeniedEnvRoot83(t *testing.T) { // AC1 (+ negative)
+func TestClean_DeniedEnvRoot83(t *testing.T) { // AC1 (+ negative)
 	prof := filepath.Join(t.TempDir(), "A Long Profile Name")
 	os.MkdirAll(filepath.Join(prof, "Documents"), 0o755)
 	os.MkdirAll(filepath.Join(prof, "Other"), 0o755)
@@ -332,7 +332,7 @@ func TestDeniedEnvRoot83(t *testing.T) { // AC1 (+ negative)
 	}
 }
 
-func TestRootViaAncestorJunctionDenied(t *testing.T) { // AC2, AC3
+func TestClean_RootViaAncestorJunctionDenied(t *testing.T) { // AC2, AC3
 	base := t.TempDir()
 	win := filepath.Join(base, "Win")
 	clWrite(t, filepath.Join(win, "System32", "drivers", "x.sys"), "x")
@@ -354,7 +354,7 @@ func TestRootViaAncestorJunctionDenied(t *testing.T) { // AC2, AC3
 	}
 }
 
-func TestRootUnresolvableSkipped(t *testing.T) { // AC4
+func TestClean_RootUnresolvableSkipped(t *testing.T) { // AC4
 	root := t.TempDir()
 	clWrite(t, filepath.Join(root, "a.txt"), "x")
 	old := finalPathFn
@@ -366,7 +366,7 @@ func TestRootUnresolvableSkipped(t *testing.T) { // AC4
 	}
 }
 
-func TestCanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction resolves to its drive-letter target, a plain path to itself
+func TestClean_CanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction resolves to its drive-letter target, a plain path to itself
 	base := t.TempDir()
 	clWrite(t, filepath.Join(base, "real", "f"), "x")
 	clJunction(t, filepath.Join(base, "j"), filepath.Join(base, "real"))

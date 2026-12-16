@@ -679,7 +679,7 @@ func writeRaw(t *testing.T, p, s string) {
 	}
 }
 
-func TestMove15_AC1_SaveKeepsBak(t *testing.T) {
+func TestMove_15AC1_SaveKeepsBak(t *testing.T) {
 	isolate(t)
 	r := newRecord(`C:\a`, `D:\a`, false)
 	if err := r.save(); err != nil {
@@ -698,7 +698,7 @@ func TestMove15_AC1_SaveKeepsBak(t *testing.T) {
 	}
 }
 
-func TestMove15_AC1_BakNotOverwrittenByDamagedMain(t *testing.T) {
+func TestMove_15AC1_BakNotOverwrittenByDamagedMain(t *testing.T) {
 	isolate(t)
 	p := journalPath()
 	if err := newRecord("a", "b", false).save(); err != nil {
@@ -716,7 +716,7 @@ func TestMove15_AC1_BakNotOverwrittenByDamagedMain(t *testing.T) {
 	}
 }
 
-func TestMove15_AC2_LoadFallsBackToBak(t *testing.T) {
+func TestMove_15AC2_LoadFallsBackToBak(t *testing.T) {
 	for name, bad := range map[string]string{"empty": "", "truncated": `[{"id":"x","src":`} {
 		t.Run(name, func(t *testing.T) {
 			isolate(t)
@@ -738,7 +738,7 @@ func TestMove15_AC2_LoadFallsBackToBak(t *testing.T) {
 	}
 }
 
-func TestMove15_AC2_RecoveryWorksFromBak(t *testing.T) {
+func TestMove_15AC2_RecoveryWorksFromBak(t *testing.T) {
 	isolate(t)
 	p := journalPath()
 	src := filepath.Join(t.TempDir(), "app")
@@ -759,7 +759,7 @@ func TestMove15_AC2_RecoveryWorksFromBak(t *testing.T) {
 	}
 }
 
-func TestMove15_AC3_BothInvalidRefuses(t *testing.T) {
+func TestMove_15AC3_BothInvalidRefuses(t *testing.T) {
 	isolate(t)
 	p := journalPath()
 	writeRaw(t, p, "{bad")
@@ -777,7 +777,7 @@ func TestMove15_AC3_BothInvalidRefuses(t *testing.T) {
 	}
 }
 
-func TestMove15_AC3_MissingBakAndDamagedMainRefuses(t *testing.T) {
+func TestMove_15AC3_MissingBakAndDamagedMainRefuses(t *testing.T) {
 	isolate(t)
 	writeRaw(t, journalPath(), "{bad")
 	if _, err := loadJournal(); err == nil {
@@ -785,7 +785,7 @@ func TestMove15_AC3_MissingBakAndDamagedMainRefuses(t *testing.T) {
 	}
 }
 
-func TestMove15_AC4_StaleTmp(t *testing.T) {
+func TestMove_15AC4_StaleTmp(t *testing.T) {
 	isolate(t)
 	p := journalPath()
 	os.MkdirAll(filepath.Dir(p), 0o755)
@@ -837,7 +837,7 @@ func tmpLeft(t *testing.T, p string) bool {
 	return len(ms) > 0
 }
 
-func TestMove15_AC5_TransientAccessDeniedRetries(t *testing.T) {
+func TestMove_15AC5_TransientAccessDeniedRetries(t *testing.T) {
 	for _, code := range []error{windows.ERROR_ACCESS_DENIED, windows.ERROR_SHARING_VIOLATION} {
 		isolate(t)
 		p := journalPath()
@@ -853,7 +853,7 @@ func TestMove15_AC5_TransientAccessDeniedRetries(t *testing.T) {
 	}
 }
 
-func TestMove15_AC6_AllAttemptsFail(t *testing.T) {
+func TestMove_15AC6_AllAttemptsFail(t *testing.T) {
 	isolate(t)
 	p := journalPath()
 	writeRaw(t, p, `["old"]`)
@@ -872,7 +872,7 @@ func TestMove15_AC6_AllAttemptsFail(t *testing.T) {
 	}
 }
 
-func TestMove15_OtherErrorNotRetried(t *testing.T) {
+func TestMove_15OtherErrorNotRetried(t *testing.T) {
 	isolate(t)
 	p := journalPath()
 	calls, restore := fakeReplace(100, windows.ERROR_DISK_FULL)

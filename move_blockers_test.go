@@ -9,7 +9,7 @@ import (
 
 const bdir = `C:\Apps\Game`
 
-func TestMove13_BlockersTable(t *testing.T) {
+func TestMove_13BlockersTable(t *testing.T) {
 	cases := []struct {
 		name  string
 		files []string
@@ -54,7 +54,7 @@ func fake(t *testing.T, files []string, svcs []svcEntry) {
 	t.Cleanup(func() { listFilesFn, listServicesFn, forceMove = of, osv, false })
 }
 
-func TestMove13_PreflightRefusesAndForceWarns(t *testing.T) {
+func TestMove_13PreflightRefusesAndForceWarns(t *testing.T) {
 	_, src, dst := plan(t)
 	src2, _ := finalPath(src)
 	fake(t, []string{`drv\a.sys`}, []svcEntry{{"AutoSvc", src2 + `\svc.exe`, 2}})
@@ -75,7 +75,7 @@ func TestMove13_PreflightRefusesAndForceWarns(t *testing.T) {
 	}
 }
 
-func TestMove13_PreflightOrdinaryFolderProceeds(t *testing.T) {
+func TestMove_13PreflightOrdinaryFolderProceeds(t *testing.T) {
 	_, src, dst := plan(t)
 	src2, _ := finalPath(src)
 	fake(t, []string{`a.exe`}, []svcEntry{{"Manual", src2 + `\a.exe`, 3}}) // AC4
@@ -84,7 +84,7 @@ func TestMove13_PreflightOrdinaryFolderProceeds(t *testing.T) {
 	}
 }
 
-func TestMove13_RealScanOnTempFolder(t *testing.T) {
+func TestMove_13RealScanOnTempFolder(t *testing.T) {
 	_, src, _ := plan(t)
 	if b := moveBlockers(src); len(b) != 0 {
 		t.Fatalf("plain temp folder: %v", b)

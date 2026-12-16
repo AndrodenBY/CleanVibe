@@ -28,7 +28,7 @@ func holdRawLock(t *testing.T) {
 }
 
 // AC1 negative + AC2: with the lock held elsewhere, --yes runs stop at once and delete nothing; dry runs go on.
-func TestCleanLockContention(t *testing.T) {
+func TestClean_LockContention(t *testing.T) {
 	root, local, roaming, rec := cleanSetup(t)
 	before := tree(t, root)
 	holdRawLock(t)
@@ -59,7 +59,7 @@ func TestCleanLockContention(t *testing.T) {
 }
 
 // AC1 positive + AC3: with the lock free, orphans --clean --yes works and frees the lock after.
-func TestOrphansCleanYesReleasesLock(t *testing.T) {
+func TestOrphans_CleanYesReleasesLock(t *testing.T) {
 	_, local, roaming, rec := cleanSetup(t)
 	if _, err := runClean(t, local, roaming, "--clean", "--yes"); err != nil || len(*rec) == 0 {
 		t.Fatalf("err %v rec %v", err, *rec)
@@ -90,7 +90,7 @@ func TestOrphansCleanYesReleasesLock(t *testing.T) {
 
 // AC-T at process level: a long move holds the lock; clean --yes and orphans --clean --yes fail fast
 // (they stop before any scan, so nothing real is touched); scan and dry runs still work.
-func TestE2ECleanLockContention(t *testing.T) {
+func TestClean_E2ELockContention(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	holder := e.startBin([]string{"CLEANVIBE_FORCE_COPY=1", "CLEANVIBE_HOLD_AT=after-copied"}, "move", e.src, e.dst)

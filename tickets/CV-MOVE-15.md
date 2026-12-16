@@ -44,5 +44,5 @@ Shared writer: export the atomic write-sync-replace helper (`WriteJSONAtomic(pat
 ## Implementation notes (fill in after the work)
 
 - What changed: `move_journal.go` has the exported `WriteJSONAtomic(path, data)` (unique `CreateTemp` file, `Sync`, `.bak` of the last valid file, `MoveFileEx` REPLACE_EXISTING|WRITE_THROUGH, 5 tries ~35 ms apart on ACCESS_DENIED/SHARING_VIOLATION, tmp removed on failure, stale tmp older than 1 min removed). `record.save` uses it. `loadJournal` falls back to `.bak` with a warning, and errors when both are damaged. `docs/move.md` updated.
-- How it was verified: `TestMove15_*` tests for AC1-AC6 (positive and negative, injected `moveFileEx`), `go vet` (also `-tags crashtest`), `go test -short ./...`, full `go test ./...`.
+- How it was verified: `TestMove_15*` tests for AC1-AC6 (positive and negative, injected `moveFileEx`), `go vet` (also `-tags crashtest`), `go test -short ./...`, full `go test ./...`.
 - Known limits: a damaged main file with a valid .bak is read from the .bak only; the main file is repaired at the next save. A tmp younger than 1 min is kept (may belong to a live writer). `corrals.json` is not wired yet (CV-CORRAL-2).

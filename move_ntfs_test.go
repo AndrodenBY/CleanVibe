@@ -19,7 +19,7 @@ func fakeFS(t *testing.T, name string, err error) {
 	t.Cleanup(func() { fsNameOf = o })
 }
 
-func TestMove19_P1_NTFSPasses(t *testing.T) {
+func TestMove_19P1_NTFSPasses(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	for _, n := range []string{"NTFS", "ntfs"} {
@@ -30,7 +30,7 @@ func TestMove19_P1_NTFSPasses(t *testing.T) {
 	}
 }
 
-func TestMove19_N1_NonNTFSRefused(t *testing.T) {
+func TestMove_19N1_NonNTFSRefused(t *testing.T) {
 	for _, n := range []string{"exFAT", "FAT32", "ReFS"} {
 		isolate(t)
 		_, src, dst := plan(t)
@@ -44,7 +44,7 @@ func TestMove19_N1_NonNTFSRefused(t *testing.T) {
 	}
 }
 
-func TestMove19_N2_QueryFailureRefused(t *testing.T) {
+func TestMove_19N2_QueryFailureRefused(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	fakeFS(t, "", windows.ERROR_NOT_READY)
@@ -58,7 +58,7 @@ func TestMove19_N2_QueryFailureRefused(t *testing.T) {
 }
 
 // The real query on a temp folder (this machine's temp drive must be NTFS for the other tests anyway).
-func TestMove19_P2_RealQueryOnTemp(t *testing.T) {
+func TestMove_19P2_RealQueryOnTemp(t *testing.T) {
 	n, err := volumeFSName(t.TempDir())
 	if err != nil || n == "" {
 		t.Fatalf("%q %v", n, err)

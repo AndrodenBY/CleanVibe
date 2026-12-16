@@ -148,8 +148,8 @@ func FuzzClean_ChromiumSignature(f *testing.F) {
 	})
 }
 
-// FuzzCanonicalUnderOrEq: spelling (prefix, case, slashes) never changes the answer of clUnder.
-func FuzzCanonicalUnderOrEq(f *testing.F) {
+// FuzzClean_CanonicalUnderOrEq: spelling (prefix, case, slashes) never changes the answer of clUnder.
+func FuzzClean_CanonicalUnderOrEq(f *testing.F) {
 	for i := uint8(0); i < 6; i++ {
 		f.Add(`C:\Windows`, "System32", i, i+1)
 		f.Add(`C:\PROGRA~1`, "x", i, uint8(0)) // 8.3 seed
