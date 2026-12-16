@@ -60,7 +60,7 @@ func usage() {
                                   --recycle sends detected folders to the Recycle Bin
                                   --reclaim empties locked files; --on-reboot queues them for deletion at restart (needs admin)
                                   keep list: %APPDATA%\CleanVibe\keep.txt, extra rules: %APPDATA%\CleanVibe\rules.json
-  cleanvibe apps [--details] [--snapshot <file>]
+  cleanvibe apps [--details] [--drives] [--snapshot <file>]
                                   list installed apps living on C: (registry, folders, Steam);
                                   --details shows services, shortcuts, App Paths; --snapshot saves the list
   cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]

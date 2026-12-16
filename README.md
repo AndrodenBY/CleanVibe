@@ -110,11 +110,13 @@ Keep list: `%APPDATA%\CleanVibe\keep.txt`. One path per line. `#` starts a comme
 ### apps
 
 ```text
-cleanvibe apps [--details] [--snapshot <file>]
+cleanvibe apps [--details] [--drives] [--snapshot <file>]
 cleanvibe apps --recent [N] [--days D]
 ```
 
 Lists installed apps that live on C:. Sources: the registry uninstall keys, folders in `Program Files`, and Steam libraries. The columns are size, name, source (`registry`, `uninstaller`, `icon`, `msi`, `folder`, `steam`), a `service` marker and the folder.
+
+`apps --drives` adds the standard folders (`Apps`, `Games`, `Programs`, `Portable`) of every other fixed drive (removable and network drives are skipped) and every path in the roots file `%APPDATA%\CleanVibe\roots.txt` (one path per line, `#` comments, `%VAR%` allowed). A drive root, `Program Files`, `Program Files (x86)`, `%USERPROFILE%`, `%WINDIR%` and relative paths are refused with a message and the line is ignored. A root that is missing or unreadable gets one warning and is skipped. The owner index and `orphans` always use these roots, so an app there owns its AppData folder. `orphans --clean --yes` aborts when a root of the file is on an offline volume, unless you add `--allow-offline-roots`.
 
 `apps --recent` lists the apps installed in the last D days (default 7), newest first, at most N (default all). The date is the registry `InstallDate`. When it is missing or malformed, the creation time of the app folder is used and the line says `folder time`. It reads only and changes nothing.
 
@@ -136,7 +138,7 @@ Lists installed apps that live on C:. Sources: the registry uninstall keys, fold
 ### orphans
 
 ```text
-cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata]]
+cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]
 ```
 
 Scores each folder in `%LOCALAPPDATA%` and `%APPDATA%` that no installed app seems to own. Each reason adds or removes points (for example "no installed app matches", "untouched 90 days", "only cache, log or temp folders", "Roaming (settings live here)"). The level is `bad`, `weak`, `good` or `strong`. `--min` hides folders below a level. Without `--clean` it deletes nothing.
