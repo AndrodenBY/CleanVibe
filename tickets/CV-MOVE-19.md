@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | move |
 | **Labels** | move, preflight, ntfs, safety |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (section 8) and `doc-recheck.md` (section 7, Q1 & Q3: NTFS-only target check; Program Files rule dropped) |
 | **Depends on** | CV-MOVE-10 |
 | **Files** | `move_space.go` (or `move.go`; the volume helper `volumeOf` is in `move_path.go`), tests, `docs/move.md` |
@@ -40,6 +40,6 @@ Q3 approved: drop the artificial non-admin `Program Files` preflight block (`/CO
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: `move.go` gets the hook `fsNameOf` (default `volumeFSName`: `GetVolumePathName` then `GetVolumeInformation`) and a check at the end of `preflight`. Name must equal `NTFS` (case-insensitive), else `NTFS required, got <name>`. Query error is wrapped with `%w`. Preflight runs before the journal, copy and folder creation. `docs/move.md` check 5a added. Tests in new file `move_ntfs_test.go`.
+- How it was verified: tests for NTFS and `ntfs` pass; exFAT, FAT32, ReFS refused with no journal and unchanged src/dst; `ERROR_NOT_READY` from the query refused with the Win32 error and no journal; real query on a temp folder. `go vet` (both tag sets) and `go test -short ./...` pass.
+- Known limits: ReFS refused (out of scope). The check applies to same-volume moves too (the volume is the target). Not tested on a real exFAT drive.
