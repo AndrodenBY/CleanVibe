@@ -181,6 +181,11 @@ func rollback(r *record) error {
 
 // recoverMoves repairs records left unfinished by a crash. Records of a live process are skipped.
 func recoverMoves() error {
+	unlock, err := acquireLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	rs, err := loadJournal()
 	if err != nil {
 		return err
@@ -208,6 +213,11 @@ func recoverMoves() error {
 
 // undo with no argument repairs unfinished moves and lists the record; with a path it undoes a move.
 func undo(args []string) error {
+	unlock, err := acquireLock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := recoverMoves(); err != nil {
 		return err
 	}

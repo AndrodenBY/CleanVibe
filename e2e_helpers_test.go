@@ -298,3 +298,29 @@ func e2eIsPlainDir(p string) bool {
 	st, err := os.Lstat(p)
 	return err == nil && st.IsDir() && !isJunction(p)
 }
+
+// startBin starts cleanvibe.exe in the background (same env as run) and kills it at test end.
+func (e *e2eEnv) startBin(env []string, args ...string) *exec.Cmd {
+	e.t.Helper()
+	c := exec.Command(e2eBinary(e.t), args...)
+	c.Env = append(append(os.Environ(), "LOCALAPPDATA="+e.local), env...)
+	if err := c.Start(); err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	return c
+}
+
+// waitState waits until the journal holds a record in this state.
+func (e *e2eEnv) waitState(state string) {
+	e.t.Helper()
+	for i := 0; i < 200; i++ {
+		for _, s := range e.states() {
+			if s == state {
+				return
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	e.t.Fatalf("journal never reached state %q", state)
+}
