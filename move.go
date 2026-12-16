@@ -106,7 +106,6 @@ func moveCtx(ctx context.Context, src, dst string) error {
 		return err
 	}
 	// From here on use the real paths. preflight proved src is a plain folder, so this is not a junction.
-	var err error
 	if src, err = finalPath(src); err != nil {
 		return err
 	}
