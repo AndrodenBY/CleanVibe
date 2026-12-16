@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"unicode"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -262,3 +263,40 @@ var (
 	readEntriesFn = readEntries
 	msiPathsFn    = msiPaths
 )
+
+// offDriveApps lists registry apps that live off the system drive (D:, E:, ...).
+// `apps` never shows them. The owner index and orphans use them so their AppData
+// folders are not taken for orphans.
+func offDriveApps(sc scope) (res []appInfo) {
+	for _, e := range readEntriesFn() {
+		if isSystemEntry(e) {
+			continue
+		}
+		if d, _ := resolveDir(e, nil, sc); d != "" {
+			continue // system drive: `apps` lists it
+		}
+		if d := offDriveDir(e, sc); d != "" {
+			res = append(res, appInfo{Name: e.Name, Publisher: e.Publisher, Dir: d, Source: "registry"})
+		}
+	}
+	return
+}
+
+// offDriveDir returns the first folder of the entry that sits on another drive, or "".
+// The folder need not exist: the name still owns its AppData.
+func offDriveDir(e rawEntry, sc scope) string {
+	cands := []string{strings.TrimRight(e.InstallLocation, `\/`)}
+	for _, s := range []string{e.UninstallString, e.DisplayIcon} {
+		if p := cmdPath(s); p != "" && !strings.Contains(strings.ToLower(filepath.Base(p)), "msiexec") {
+			cands = append(cands, filepath.Dir(p))
+		}
+	}
+	for _, d := range cands {
+		if v := filepath.VolumeName(d); len(v) == 2 && v[1] == ':' && unicode.IsLetter(rune(v[0])) && !strings.EqualFold(v, sc.Drive) && len(d) > 3 {
+			return d
+		}
+	}
+	return ""
+}
+
+var offDriveAppsFn = func() []appInfo { return offDriveApps(defaultScope()) }

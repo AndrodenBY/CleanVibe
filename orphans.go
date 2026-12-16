@@ -299,7 +299,12 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 	if clean && min < lvGood {
 		min = lvGood // ponytail: clean acts on good or higher only; lower levels are never listed for deletion
 	}
-	c := newScoreCtx(list, gone, time.Now())
+	// Off-drive apps (not shown by `apps`) still own their AppData folders.
+	extra := offDriveAppsFn()
+	for i := range extra {
+		extra[i].Exes = exeNames(extra[i].Dir)
+	}
+	c := newScoreCtx(append(list[:len(list):len(list)], extra...), gone, time.Now())
 	res := c.findOrphans(local, roaming, min)
 	if clean {
 		orphansClean(w, res, yes)
