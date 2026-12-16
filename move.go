@@ -147,6 +147,7 @@ func moveCtx(ctx context.Context, src, dst string) error {
 		return err
 	}
 	rec := newRecord(src, dst, sameVolume(src, dst))
+	rec.KeepBackup = keepBackup
 	if rec.Same {
 		fmt.Println("same drive: renaming (no copy)")
 		if err := rec.save(); err != nil { // journal first: no record, no move
@@ -251,6 +252,10 @@ func moveSame(rec *record) error {
 // not rewrite it either).
 var updateRegistry bool
 
+// keepBackup is set by `move --keep-backup`: the .cleanvibe-old folder stays after the move
+// (cross-volume only, a same-drive move has no backup). The record stores it, so recovery agrees.
+var keepBackup bool
+
 // finishMove records matching registry entries, rewrites them only with updateRegistry,
 // removes the backup and marks the record done. It is safe to run twice (used by recovery).
 func finishMove(r *record) {
@@ -265,7 +270,9 @@ func finishMove(r *record) {
 			}
 		}
 	}
-	if r.Old != "" {
+	if r.Old != "" && r.KeepBackup {
+		fmt.Printf("backup kept: %s (%s). Remove it with: cleanvibe doctor --purge-old --yes (or undo)\n", r.Old, human(dirSize(r.Old)))
+	} else if r.Old != "" {
 		if err := removeAllFn(r.Old); err != nil {
 			fmt.Printf("warning: move done, but the backup %s was not fully removed: %v\n", r.Old, err)
 		}
@@ -340,6 +347,13 @@ func undoMoveCtx(ctx context.Context, path string) error {
 		}
 		if err := os.RemoveAll(r.Dst); err != nil {
 			fmt.Printf("warning: %s was not fully removed: %v\n", r.Dst, err)
+		}
+	}
+	if r.Old != "" && r.KeepBackup && exists(r.Old) { // the target copy was just restored, the older backup is stale
+		if err := os.RemoveAll(r.Old); err != nil {
+			fmt.Printf("warning: backup %s was not fully removed: %v\n", r.Old, err)
+		} else {
+			fmt.Printf("removed the kept backup %s (the restored folder is newer)\n", r.Old)
 		}
 	}
 	for _, w := range regRestore(r) {
