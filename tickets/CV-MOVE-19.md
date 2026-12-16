@@ -1,0 +1,45 @@
+# CV-MOVE-19 — Refuse non-NTFS target volumes in move preflight
+
+| Field | Value |
+|---|---|
+| **Key** | CV-MOVE-19 |
+| **Type** | Story |
+| **Priority** | High |
+| **Component** | move |
+| **Labels** | move, preflight, ntfs, safety |
+| **Status** | To Do |
+| **Source** | `docs/audit-plan.md` (section 8) and `doc-recheck.md` (section 7, Q1 & Q3: NTFS-only target check; Program Files rule dropped) |
+| **Depends on** | CV-MOVE-11 |
+| **Files** | `move_space.go` (or `move.go`), tests, `docs/move.md` |
+
+## Problem
+
+**As a** user moving an installed app to a secondary or external drive
+**I want** preflight to verify that the destination volume is formatted as NTFS before copying any files
+**So that** moves do not fail or silently drop DACLs, timestamps, and junction rollback guarantees on `exFAT` or `FAT32` drives.
+
+## Summary
+
+`robocopy /COPY:DATS` (and `/COPYALL` as admin) requires the destination filesystem to support NTFS security descriptors, and future reverse/junction operations require reparse point support. Query the target volume root with `windows.GetVolumeInformation` during move preflight (via an injectable hook for unit tests). Refuse the move before any copy or folder creation whenever the filesystem name is not `NTFS` (case-insensitive). Do not add any artificial non-admin `Program Files` refusal; Windows ACLs already enforce write access naturally.
+
+## Acceptance criteria
+
+- [ ] **AC1** Given a target path on an `NTFS` volume, then preflight passes the filesystem check.
+- [ ] **AC2** (negative) Given a target path on an `exFAT` or `FAT32` volume, then preflight refuses before copying or creating folders and prints the detected filesystem name (`NTFS required, got exFAT`).
+- [ ] **AC3** (failure case) Given `GetVolumeInformation` fails (for example, unplugged drive or invalid volume root), then preflight aborts cleanly with the underlying Win32 error and writes no journal entry.
+- [ ] **AC-T** Unit tests for `NTFS` pass, `exFAT`/`FAT32` refusal, and volume-query error handling; document the NTFS requirement in `docs/move.md`.
+
+## Decision notes (user approved)
+
+Q3 approved: drop the artificial non-admin `Program Files` preflight block (`/COPY:DATS` already preserves DACLs). Keep strictly the `NTFS` target volume check (`CV-MOVE-20` cancelled).
+
+## Out of scope
+
+- `ReFS` support (can be revisited if requested; refuse non-`NTFS` for now).
+- Blocking non-admin moves out of `C:\Program Files`.
+
+## Implementation notes (fill in after the work)
+
+- What changed:
+- How it was verified:
+- Known limits:

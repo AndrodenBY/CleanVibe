@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | shared |
 | **Labels** | tests, performance |
-| **Status** | To Do |
+| **Status** | Done (spike, measured; no code) |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | none |
 | **Files** | this ticket only (numbers recorded here) |
