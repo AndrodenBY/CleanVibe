@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | shared |
 | **Labels** | tests, performance |
-| **Status** | To Do |
+| **Status** | In Review |
 | **Source** | CV-GO-6 spike (measured 2026-12-16) |
 | **Depends on** | CV-GO-6 |
 | **Files** | `main_test.go` |
@@ -43,6 +43,6 @@ Risk: all subtests read the same real disk, so I/O contention may reduce the sav
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: `main_test.go`: `t.Parallel()` in the six `pos/...` subtests of `TestCLI_RunsOnThisMachine` (scan, clean, apps, orphans, scan --json, undo). Name and coverage unchanged. Each call still sets its own `CLEANVIBE_HOME` temp folder; `undo` still uses a temp `APPDATA` (AC4).
+- How it was verified: `go vet ./...`, `go vet -tags crashtest ./...`, `gofmt -l .` clean. `go test -short ./...` ok. `go test -race -count=3 -run TestCLI_RunsOnThisMachine` passed (AC5). Timing of the test, same code, `-parallel 1` (sequential) vs `-parallel 8` (machine loaded by other sessions, so noisy): sequential 307.6 s and 269.5 s; parallel 171.7 s, 105.0 s and 156.9 s. Saving is at least 100 s, so AC3 does not apply. Earlier unloaded sequential run: 99.7 s. Full-suite time: see below.
+- Known limits: AC2 (80 s or less) is not proven: the machine was loaded, and parallel runs took 105 s to 172 s. The scans compete for the same disk, so the wall time is the sum of I/O, not the longest subtest. The ticket stays In Review until an unloaded machine confirms the 80 s target. The parent test still blocks the rest of its package until the subtests end (no `t.Parallel` on the parent, as the ticket scopes).

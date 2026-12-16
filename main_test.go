@@ -98,6 +98,7 @@ func TestCLI_Usage(t *testing.T) {
 func TestCLI_RunsOnThisMachine(t *testing.T) {
 	for _, args := range [][]string{{"scan"}, {"clean"}, {"apps"}, {"orphans"}} {
 		t.Run("pos/"+args[0]+" => exit 0 + output", func(t *testing.T) {
+			t.Parallel() // CV-GO-10: own CLEANVIBE_HOME per call, dry-run only
 			r := runCLI(t, false, args...)
 			if r.code != 0 || strings.TrimSpace(r.out) == "" {
 				t.Errorf("code=%d out=%q err=%q", r.code, r.out, r.err)
@@ -108,12 +109,14 @@ func TestCLI_RunsOnThisMachine(t *testing.T) {
 		})
 	}
 	t.Run("pos/scan --json => valid JSON", func(t *testing.T) {
+		t.Parallel()
 		r := runCLI(t, false, "scan", "--json")
 		if r.code != 0 || !json.Valid([]byte(r.out)) {
 			t.Errorf("code=%d out=%.200q", r.code, r.out)
 		}
 	})
 	t.Run("pos/undo temp APPDATA => exit 0", func(t *testing.T) {
+		t.Parallel()
 		if r := runCLI(t, true, "undo"); r.code != 0 {
 			t.Errorf("code=%d err=%q", r.code, r.err)
 		}
