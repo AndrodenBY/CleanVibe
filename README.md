@@ -153,10 +153,12 @@ Shows every folder of one app, grouped by role: Program, Shared data (`ProgramDa
 ### orphans
 
 ```text
-cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]
+cleanvibe orphans [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]
 ```
 
 Scores each folder in `%LOCALAPPDATA%` and `%APPDATA%` that no installed app seems to own. Each reason adds or removes points (for example "no installed app matches", "untouched 90 days", "only cache, log or temp folders", "Roaming (settings live here)"). The level is `bad`, `weak`, `good` or `strong`. `--min` hides folders below a level. Without `--clean` it deletes nothing.
+
+`orphans --home` audits the folders directly under `%USERPROFILE%` instead. Windows folders (Documents, Desktop, Downloads and so on) are skipped. Each other folder shows its size and a class: `owned` (an installed app matches the name, or a known tool folder such as `.gradle` fits an installed app), `unmatched` (no app found; no action) or `protected` (`.ssh`, `.aws`, `.azure`, `.kube`, `.gnupg`, `.config`, `.git*`, `source`, `repos`). It is report only and takes no other flag.
 
 ```text
  +3 good   unmatched cache        2.3 MB  C:\Users\<you>\AppData\Local\.Raycast.backups

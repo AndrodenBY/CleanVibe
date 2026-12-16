@@ -68,7 +68,7 @@ func usage() {
                                   list installed apps living on C: (registry, folders, Steam);
                                   --details shows services, shortcuts, App Paths; --snapshot saves the list
   cleanvibe inspect <app>         show every folder of one app by role and size (read only)
-  cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
+  cleanvibe orphans [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
                                   report AppData folders with no installed app;
                                   --clean --yes sends folders of level good or higher to the Recycle Bin (dry run without --yes)
   cleanvibe move [--update-registry] [--force] [--keep-backup] <appdir> <newdir>
