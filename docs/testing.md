@@ -31,3 +31,19 @@ The ticket key stays in a comment above the test. A `// CV-QA-7: was <old name>`
 - Full local check: `scripts/check.ps1`
 
 A name filter finds tests only by name. It does not prove that other features still work. Run the short suite after it.
+
+## One feature plus a regression gate (CV-QA-8)
+
+```powershell
+scripts/test.ps1 -Feature move          # scope, gate, touch report
+scripts/test.ps1 -Feature move -Full    # the same, then the full suite (no -short)
+scripts/test.ps1 -Feature move -DryRun  # print the go commands only
+scripts/test.ps1 -SelfTest              # check the script itself
+```
+
+1. **Scope:** `go test -run '^(Test|Fuzz)Move_'` with a coverage profile.
+2. **Gate:** `go test -short -skip '^(Test|Fuzz)Move_'`. This runs every other test.
+3. **Touch report:** lists files of other features that the scoped tests ran, and changed files (`git diff` plus new files) that belong to another feature.
+
+The script exits with a non-zero code when stage 1, 2 or the full run fails, or when the feature name is unknown (it then prints the valid names and runs nothing).
+The feature-to-file map is by file name prefix (`move*.go` is Move). It lives at the top of `scripts/test.ps1`. The touch report is a hint, not a proof.

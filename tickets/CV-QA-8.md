@@ -7,7 +7,7 @@
 | **Priority** | Medium |
 | **Component** | shared |
 | **Labels** | tests, tooling, powershell |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | User question: be sure that a feature did not touch other features |
 | **Depends on** | CV-QA-7 (feature prefixes), CV-GO-4 (`-short`, done) |
 | **Files** | `scripts/test.ps1` (new), `scripts/check.ps1`, `docs/testing.md` |
@@ -44,6 +44,6 @@ Out of scope: the `internal/` package split, and CI changes.
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits: the touch report is a hint, not a proof. A flat package can still share state through package variables.
+- What changed: new `scripts/test.ps1` (-Feature, -Full, -DryRun, -SelfTest) with a name-prefix feature map, scope stage (coverage profile), `-short -skip` gate stage and touch report. `docs/testing.md` documents it. `scripts/check.ps1` is unchanged (AC6 says it only may call `test.ps1`).
+- How it was verified: `-SelfTest` passes (unknown name lists features and exits 2 with no test run; dry run shows `-run '^(Test|Fuzz)Move_'` and `-short -skip`; `-Full` adds a full stage; a changed `clean_safe.go` is listed outside Move; every feature has tests; every root .go file has an owner). Real run with `-Feature rules`: scope passed, gate passed, touch report printed. On a temporary copy outside the repo with a deliberate failing `TestClean_ZZDeliberateFail`, stage 2 failed and the exit code was 1. `scripts/check.ps1` not run in full (race and 5x flaky run take very long); its steps `go vet`, `go vet -tags crashtest` and gofmt were run by hand and are clean.
+- Known limits: the touch report is a hint, not a proof. A flat package can still share state through package variables. One gate run once failed while other sessions were loading the machine and I did not capture why; the rerun passed (136 s). The map treats `clean.go` as Clean and Scan.
