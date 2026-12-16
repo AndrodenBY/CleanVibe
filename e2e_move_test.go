@@ -30,8 +30,8 @@ func TestE2EMove(t *testing.T) {
 	if got := e2eRunFake(t, e.src); got != "hello-data|deep-data" { // run through the junction
 		t.Fatalf("fake app via old path printed %q", got)
 	}
-	if got := e.installLoc(); !strings.EqualFold(got, e.dst) {
-		t.Fatalf("InstallLocation = %q, want %q", got, e.dst)
+	if got := e.installLoc(); !strings.EqualFold(got, e.src) {
+		t.Fatalf("InstallLocation = %q, want %q", got, e.src)
 	}
 	if st := e.states(); len(st) != 1 || st[0] != "done" {
 		t.Fatalf("journal states = %v, want [done]", st)
@@ -74,5 +74,23 @@ func TestE2EMoveLeavesOtherRegistryAlone(t *testing.T) {
 	}
 	if _, err := os.Lstat(e.src); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// CV-MOVE-9 AC2: --update-registry writes the new path, undo restores the old one.
+func TestE2EMoveUpdateRegistryFlag(t *testing.T) {
+	e := newE2E(t)
+	e.register()
+	if out, code := e.run([]string{"CLEANVIBE_FORCE_COPY=1"}, "move", "--update-registry", e.src, e.dst); code != 0 {
+		t.Fatal(out)
+	}
+	if got := e.installLoc(); !strings.EqualFold(got, e.dst) {
+		t.Fatalf("InstallLocation = %q, want %q", got, e.dst)
+	}
+	if out, code := e.run(nil, "undo", e.src); code != 0 {
+		t.Fatal(out)
+	}
+	if got := e.installLoc(); !strings.EqualFold(got, e.src) {
+		t.Fatalf("after undo InstallLocation = %q, want %q", got, e.src)
 	}
 }

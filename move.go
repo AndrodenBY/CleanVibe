@@ -163,15 +163,22 @@ func moveSame(rec *record) error {
 	return nil
 }
 
-// finishMove updates the registry, removes the backup and marks the record done.
-// It is safe to run twice (used by recovery).
+// updateRegistry is set by `move --update-registry`. Default false: InstallLocation keeps the
+// old path and the junction is the single source of truth (recovery of a crashed move does
+// not rewrite it either).
+var updateRegistry bool
+
+// finishMove records matching registry entries, rewrites them only with updateRegistry,
+// removes the backup and marks the record done. It is safe to run twice (used by recovery).
 func finishMove(r *record) {
 	if found := findInstallLocations(r.Src); len(found) > 0 {
 		r.Reg = found
-		r.set(r.State) // save old values before changing them
-		for _, c := range found {
-			if err := setInstallLocation(c, r.Dst); err != nil {
-				fmt.Println("warning: could not update registry (run as admin):", err)
+		r.set(r.State) // save old values before any change
+		if updateRegistry {
+			for _, c := range found {
+				if err := setInstallLocation(c, r.Dst); err != nil {
+					fmt.Println("warning: could not update registry (run as admin):", err)
+				}
 			}
 		}
 	}
