@@ -97,4 +97,6 @@ If a step fails after the junction was removed, CleanVibe creates the junction a
 
 ## Single-instance lock
 
-`move`, `undo` and the crash recovery take an exclusive `LockFileEx` lock on `cleanvibe.lock`, in the same folder as the journal. A second run stops at once with "another cleanvibe move or undo is running" and exit code 1. It does not read or write the journal. Windows frees the lock when the process ends, so a killed run never leaves it stuck. The next run gets the lock and recovers the record. The PID check in recovery stays as a second guard. `apps`, `orphans`, `scan` and `clean` take no lock.
+`move`, `undo`, the crash recovery, `clean --yes` and `orphans --clean --yes` take an exclusive `LockFileEx` lock on `cleanvibe.lock`, in the same folder as the journal. A second run stops at once with "another cleanvibe move or undo is running" and exit code 1. It does not read or write the journal. Windows frees the lock when the process ends, so a killed run never leaves it stuck. The next run gets the lock and recovers the record. The PID check in recovery stays as a second guard. `apps`, `scan`, `rules` and all dry runs (`clean` and `orphans` without `--yes`) take no lock and never start a recovery.
+
+A long move therefore makes `clean --yes` and `orphans --clean --yes` fail fast with the same message and exit code 1. They delete nothing in that case. Run them again after the move ends. A second `clean --yes` in another window fails the same way.

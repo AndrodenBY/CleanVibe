@@ -333,6 +333,11 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := lockIf(clean && yes)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	list := installedAppsFn()
 	var gone []snapEntry
 	if snap != "" {
