@@ -29,7 +29,26 @@ var (
 	mkJunction  = makeJunction
 	removeAllFn = os.RemoveAll
 	driveType   = windows.GetDriveType
+	fsNameOf    = volumeFSName
 )
+
+// volumeFSName returns the file system name (NTFS, exFAT, FAT32...) of the volume that holds p.
+// The volume root is found with GetVolumePathName, so a mount-point folder reports its own volume.
+func volumeFSName(p string) (string, error) {
+	u, err := windows.UTF16PtrFromString(nearestExisting(p))
+	if err != nil {
+		return "", err
+	}
+	root := make([]uint16, 1024)
+	if err := windows.GetVolumePathName(u, &root[0], uint32(len(root))); err != nil {
+		return "", err
+	}
+	name := make([]uint16, windows.MAX_PATH+1)
+	if err := windows.GetVolumeInformation(&root[0], nil, 0, nil, nil, nil, &name[0], uint32(len(name))); err != nil {
+		return "", err
+	}
+	return windows.UTF16ToString(name), nil
+}
 
 // sameVolume compares volumes, not drive letters (see move_path.go).
 // It is a var so tests can force the copy path (temp folders are all on one drive).
@@ -88,6 +107,14 @@ func preflight(src, dst string) error {
 	p, _ := windows.UTF16PtrFromString(filepath.VolumeName(dst) + `\`) // ignored: path has no NUL, so this cannot fail
 	if driveType(p) != windows.DRIVE_FIXED {
 		return fmt.Errorf("target drive %s is not a local fixed drive", filepath.VolumeName(dst))
+	}
+	// Junctions and robocopy /COPY:DATS need NTFS on the target. Checked before anything is created or journaled.
+	fsName, err := fsNameOf(dst)
+	if err != nil {
+		return fmt.Errorf("cannot read the file system of target %s: %w", filepath.VolumeName(dst), err)
+	}
+	if !strings.EqualFold(fsName, "NTFS") {
+		return fmt.Errorf("target drive %s: NTFS required, got %s", filepath.VolumeName(dst), fsName)
 	}
 	return nil
 }
