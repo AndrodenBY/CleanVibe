@@ -147,6 +147,11 @@ func isEmptyDir(p string) bool {
 
 // rollback puts the source back for a record that stopped before "done".
 func rollback(r *record) error {
+	if probe := r.Src + probeSuffix; !exists(r.Src) && exists(probe) { // crash between the two probe renames
+		if err := os.Rename(probe, r.Src); err != nil {
+			return err
+		}
+	}
 	if (r.State == stRenamed || r.State == stLinked) && isEmptyDir(r.Src) && !isJunction(r.Src) {
 		os.Remove(r.Src) // empty dir left by a crash during junction creation
 	}

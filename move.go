@@ -110,6 +110,10 @@ func moveCtx(ctx context.Context, src, dst string) error {
 	if err := rec.save(); err != nil {
 		return fmt.Errorf("cannot write journal: %w", err)
 	}
+	if err := probeRename(src); err != nil { // in-use is found now, not after a long copy
+		rec.set(stRolledBack)
+		return fmt.Errorf("app is in use, close it and retry: %w", err)
+	}
 	fmt.Println("[2/4] copying (Ctrl+C cancels)")
 	if err := copyVerified(ctx, src, dst); err != nil {
 		rec.set(stRolledBack)
@@ -137,6 +141,23 @@ func moveCtx(ctx context.Context, src, dst string) error {
 	fmt.Println("[4/4] cleaning up")
 	finishMove(rec)
 	fmt.Printf("moved. %s is now a junction to %s\n", src, dst)
+	return nil
+}
+
+// probeSuffix names the folder during the probe. Recovery renames it back (see rollback).
+const probeSuffix = ".cleanvibe-probe"
+
+// probeRename renames src away and back at once. A file held open without share-delete
+// makes the first rename fail, so the move stops before the copy.
+func probeRename(src string) error {
+	probe := src + probeSuffix
+	if err := os.Rename(src, probe); err != nil {
+		return err
+	}
+	crashAt("probe-renamed") // test hook: crash between the two renames
+	if err := os.Rename(probe, src); err != nil {
+		return fmt.Errorf("probe rename back failed, the folder is now %s: %w", probe, err)
+	}
 	return nil
 }
 
