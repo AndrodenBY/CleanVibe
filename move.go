@@ -175,7 +175,7 @@ func moveCtx(ctx context.Context, src, dst string) error {
 	}
 	if err := probeRename(src); err != nil { // in-use is found now, not after a long copy
 		rec.set(stRolledBack)
-		return fmt.Errorf("app is in use, close it and retry: %w", err)
+		return fmt.Errorf("app is in use, close it and retry: %w%s", err, lockHolders(src)) // CV-MOVE-21
 	}
 	fmt.Println("[2/4] copying (Ctrl+C cancels)")
 	if err := copyVerified(ctx, src, dst); err != nil {
@@ -232,7 +232,7 @@ func moveSame(rec *record) error {
 	}
 	if err := os.Rename(rec.Src, rec.Dst); err != nil {
 		rec.set(stRolledBack)
-		return fmt.Errorf("app is in use, close it and retry: %w", err)
+		return fmt.Errorf("app is in use, close it and retry: %w%s", err, lockHolders(rec.Src))
 	}
 	if err := mkJunction(rec.Src, rec.Dst); err != nil {
 		if rerr := rollback(rec); rerr != nil {

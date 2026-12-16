@@ -60,7 +60,7 @@ States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`
 | Source contains a junction or symlink | Nothing changed | Move the link target by hand, or remove the link. |
 | Robocopy fails, or verify finds a difference | Partial target removed, source untouched, state `rolledback` | Read the printed robocopy lines and retry. |
 | Ctrl+C during the copy | Target removed, source untouched | None. |
-| Probe rename fails ("app is in use") | Nothing copied, source untouched, state `rolledback` | Close the program that holds a file open and retry. |
+| Probe rename fails ("app is in use") | Nothing copied, source untouched, state `rolledback` | Close the program that holds a file open and retry. The message lists `[PID] name (service)` of holders when Windows Restart Manager can name them (checked only after the probe fails, up to 512 `.exe/.dll/.ocx/.cpl` files, never closes anything). A folder held as a working directory is not listed. |
 | Rename fails ("app is in use") | Target removed, source untouched | Close the program that holds a file open and retry. |
 | Junction fails | Source renamed back, target removed | Check the rights on the parent folder and retry. |
 | Registry update fails (only with `--update-registry`) | Move is complete, a warning prints | Run as admin and use `undo` then `move --update-registry` again, or edit `InstallLocation` by hand. |
