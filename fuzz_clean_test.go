@@ -143,3 +143,31 @@ func FuzzChromiumSignature(f *testing.F) {
 		_ = clIsChromium(dir)
 	})
 }
+
+// FuzzCanonicalUnderOrEq: spelling (prefix, case, slashes) never changes the answer of clUnder.
+func FuzzCanonicalUnderOrEq(f *testing.F) {
+	for i := uint8(0); i < 6; i++ {
+		f.Add(`C:\Windows`, "System32", i, i+1)
+		f.Add(`C:\PROGRA~1`, "x", i, uint8(0)) // 8.3 seed
+		f.Add(`C:\Users\x`, `a\b`, i, i)
+	}
+	f.Fuzz(func(t *testing.T, root, sub string, m1, m2 uint8) {
+		_ = clCanonUnder(root, sub) // no panic
+		if strings.ContainsAny(root+sub, "..:*?\"<>|\x00/~") && !strings.HasPrefix(root, `C:\`) {
+			return
+		}
+		if strings.ContainsAny(sub, "..*?\"<>|\x00/~:") || sub == "" || strings.HasPrefix(sub, `\`) || strings.HasSuffix(sub, `\`) ||
+			strings.Contains(sub, `\\`) || strings.HasSuffix(sub, " ") || strings.ContainsAny(root, "~\x00") {
+			return
+		}
+		if len(root) < 4 || root[1] != ':' || root[2] != '\\' || strings.HasSuffix(root, " ") || strings.HasSuffix(root, `\`) || strings.Contains(root, `\\`) {
+			return
+		}
+		if !clCanonUnder(mangle(root+`\`+sub, m1), mangle(root, m2)) {
+			t.Fatalf("%q not under %q", root+`\`+sub, root)
+		}
+		if clCanonUnder(mangle(root, m1), mangle(root+`\`+sub, m2)) {
+			t.Fatalf("parent %q under child", root)
+		}
+	})
+}

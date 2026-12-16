@@ -23,7 +23,7 @@ func clJunction(t *testing.T, link, target string) {
 		t.Fatal(err)
 	}
 	abs, _ := filepath.Abs(target)
-	sub := utf16.Encode([]rune(`\\??\\` + abs))
+	sub := utf16.Encode([]rune(`\??\` + abs))
 	buf := new(bytes.Buffer)
 	w := func(v any) { binary.Write(buf, binary.LittleEndian, v) }
 	pathBytes := (len(sub)+1)*2 + 2
@@ -286,5 +286,87 @@ func TestWalkModeKeepsFolders(t *testing.T) {
 	it.run(false, false, nil)
 	if clExists(filepath.Join(d, "s", "f")) || !clExists(filepath.Join(d, "s")) {
 		t.Error("walk mode must delete files and keep folders")
+	}
+}
+
+// ---- CV-CLEAN-11 ----
+
+func clShort(t *testing.T, p string) string {
+	t.Helper()
+	u, _ := windows.UTF16PtrFromString(p)
+	buf := make([]uint16, 1024)
+	n, err := windows.GetShortPathName(u, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 {
+		t.Skip("8.3 names not available")
+	}
+	s := windows.UTF16ToString(buf[:n])
+	if strings.EqualFold(s, p) {
+		t.Skip("8.3 names disabled on this volume")
+	}
+	return s
+}
+
+func TestDeniedEnvRoot83(t *testing.T) { // AC1 (+ negative)
+	prof := filepath.Join(t.TempDir(), "A Long Profile Name")
+	os.MkdirAll(filepath.Join(prof, "Documents"), 0o755)
+	os.MkdirAll(filepath.Join(prof, "Other"), 0o755)
+	t.Setenv("USERPROFILE", clShort(t, prof))
+	for _, p := range []string{prof, filepath.Join(prof, "Documents"), filepath.Dir(prof)} {
+		if !clDenied(p) {
+			t.Errorf("not denied with 8.3 USERPROFILE: %s", p)
+		}
+	}
+	if clDenied(filepath.Join(prof, "Other")) { // negative: an unprotected subfolder stays cleanable
+		t.Error("unprotected subfolder denied")
+	}
+}
+
+func TestRootViaAncestorJunctionDenied(t *testing.T) { // AC2, AC3
+	base := t.TempDir()
+	win := filepath.Join(base, "Win")
+	clWrite(t, filepath.Join(win, "System32", "drivers", "x.sys"), "x")
+	clJunction(t, filepath.Join(base, "lnk"), win)
+	t.Setenv("WINDIR", win)
+	for _, p := range []string{filepath.Join(base, "lnk", "System32", "drivers"), filepath.Join(base, "lnk")} {
+		st := (&clItem{Paths: []string{p}, mode: "dir"}).run(false, false, nil)
+		if st.Files != 0 || !clExists(filepath.Join(win, "System32", "drivers", "x.sys")) {
+			t.Fatalf("%s: deleted through junction: %+v", p, st)
+		}
+		if st.Denied+st.Links != 1 {
+			t.Errorf("%s: not skipped: %+v", p, st)
+		}
+	}
+	tmp := filepath.Join(base, "tmp")
+	clWrite(t, filepath.Join(tmp, "a.txt"), "x")
+	if st := (&clItem{Paths: []string{tmp}, mode: "dir"}).run(false, false, nil); st.Files != 1 || st.Denied != 0 || clExists(filepath.Join(tmp, "a.txt")) {
+		t.Errorf("normal folder not cleaned: %+v", st)
+	}
+}
+
+func TestRootUnresolvableSkipped(t *testing.T) { // AC4
+	root := t.TempDir()
+	clWrite(t, filepath.Join(root, "a.txt"), "x")
+	old := finalPathFn
+	finalPathFn = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
+	defer func() { finalPathFn = old }()
+	st := (&clItem{Paths: []string{root}, mode: "dir"}).run(false, false, nil)
+	if st.Files != 0 || st.Errors != 1 || !clExists(filepath.Join(root, "a.txt")) {
+		t.Errorf("unresolvable root not skipped and counted: %+v", st)
+	}
+}
+
+func TestCanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction resolves to its drive-letter target, a plain path to itself
+	base := t.TempDir()
+	clWrite(t, filepath.Join(base, "real", "f"), "x")
+	clJunction(t, filepath.Join(base, "j"), filepath.Join(base, "real"))
+	got, err := finalPath(filepath.Join(base, "j", "f"))
+	if err != nil || !strings.EqualFold(got, filepath.Join(base, "real", "f")) {
+		t.Errorf("junction: %q %v", got, err)
+	}
+	if got, _ := finalPath(filepath.Join(base, "real")); !strings.EqualFold(got, filepath.Join(base, "real")) {
+		t.Errorf("plain: %q", got)
+	}
+	if clCanonUnder(filepath.Join(base, "j", "f"), filepath.Join(base, "real")) {
+		t.Error("lexical compare must not see through the junction")
 	}
 }

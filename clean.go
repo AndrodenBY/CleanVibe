@@ -111,6 +111,15 @@ func (it *clItem) run(dry, recycle bool, keep []string) clStats {
 		if err != nil {
 			continue
 		}
+		if bad, err := clDeniedReal(p); bad { // CV-CLEAN-11: lexical and real path, once per root
+			if err != nil {
+				st.Errors++
+				st.Msgs = append(st.Msgs, p+": "+err.Error())
+			} else {
+				st.Denied++
+			}
+			continue
+		}
 		if clIsLink(fi) && it.mode != "glob" { // never enter or delete through a root link
 			links++
 			st.Links++
