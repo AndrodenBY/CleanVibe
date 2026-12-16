@@ -139,3 +139,13 @@ A broken **user** file does not stop CleanVibe. It prints `warning: <file> ignor
 - The loader ignores unknown fields. A typo such as `"safee":true` does nothing. The rule is then not safe.
 - `safe` is `false` when you omit it.
 - There is no way to remove a built-in rule. Replace it with a rule that has a path that does not exist.
+
+## Recycle Bin quota
+
+`clean --recycle` and `orphans --clean --yes` check the Recycle Bin of each volume before they send anything. The shell deletes an item for good when it does not fit, so CleanVibe skips it instead:
+
+- an item bigger than the bin capacity is skipped ("too big for the Recycle Bin");
+- when a batch is bigger than the free space, the items that do not fit are skipped;
+- when the capacity cannot be read, or "Delete files immediately" is set, nothing is recycled (the tool fails closed).
+
+Skipped items stay on disk. `clean` counts them as errors with the reason. `orphans --clean` counts them as skipped.

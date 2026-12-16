@@ -85,6 +85,17 @@ func orphanVerdict(o orphan, keep []string) string {
 	return ""
 }
 
+// orphanQuota says why the Recycle Bin cannot hold o ("" when it can). Dry runs do not ask the shell.
+func orphanQuota(o orphan, yes bool) string {
+	if !yes {
+		return ""
+	}
+	if _, sk := recycleGuard([]clBatched{{filepath.Clean(o.Path), o.Size}}); len(sk) > 0 {
+		return sk[0].why
+	}
+	return ""
+}
+
 // orphansClean prints one result line per folder, and with yes sends the good ones to the Recycle Bin.
 func orphansClean(w io.Writer, res []orphan, yes bool) {
 	keep := orphanKeepFn()
@@ -94,6 +105,9 @@ func orphansClean(w io.Writer, res []orphan, yes bool) {
 		verb, note := "would recycle", ""
 		if why := orphanVerdict(o, keep); why != "" {
 			verb, note = "skipped", " ("+why+")"
+			skipped++
+		} else if sk := orphanQuota(o, yes); sk != "" {
+			verb, note = "skipped", " ("+sk+")"
 			skipped++
 		} else if yes {
 			if err := clRecycleFn([]string{filepath.Clean(o.Path)}); err != nil {
