@@ -9,7 +9,8 @@ import (
 )
 
 // CV-E2E-1: real binary, real copy path, real junction.
-func TestE2EMove(t *testing.T) {
+// CV-QA-7: was TestE2EMove.
+func TestMove_E2E_Move(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	before := e2eHash(t, e.src)
@@ -45,7 +46,8 @@ func TestE2EMove(t *testing.T) {
 }
 
 // Negative: moving the junction again is refused and changes nothing.
-func TestE2EMoveTwiceRefused(t *testing.T) {
+// CV-QA-7: was TestE2EMoveTwiceRefused.
+func TestMove_E2E_MoveTwiceRefused(t *testing.T) {
 	e := newE2E(t)
 	if out, code := e.move(); code != 0 {
 		t.Fatal(out)
@@ -62,7 +64,8 @@ func TestE2EMoveTwiceRefused(t *testing.T) {
 }
 
 // Negative: the registry entry of another folder is not touched.
-func TestE2EMoveLeavesOtherRegistryAlone(t *testing.T) {
+// CV-QA-7: was TestE2EMoveLeavesOtherRegistryAlone.
+func TestMove_E2E_MoveLeavesOtherRegistryAlone(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	other := newE2E(t)
@@ -78,7 +81,8 @@ func TestE2EMoveLeavesOtherRegistryAlone(t *testing.T) {
 }
 
 // CV-MOVE-9 AC2: --update-registry writes the new path, undo restores the old one.
-func TestE2EMoveUpdateRegistryFlag(t *testing.T) {
+// CV-QA-7: was TestE2EMoveUpdateRegistryFlag.
+func TestMove_E2E_MoveUpdateRegistryFlag(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	if out, code := e.run([]string{"CLEANVIBE_FORCE_COPY=1"}, "move", "--update-registry", e.src, e.dst); code != 0 {

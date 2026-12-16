@@ -18,7 +18,8 @@ import (
 
 var bg = context.Background()
 
-func TestT3_P1_RobocopyExitCodes(t *testing.T) {
+// CV-QA-7: was TestT3_P1_RobocopyExitCodes.
+func TestMove_T3_P1_RobocopyExitCodes(t *testing.T) {
 	for c, want := range map[int]bool{0: true, 1: true, 2: true, 3: true, 4: false, 5: false, 6: false, 7: false, 8: false, 9: false, 16: false, -1: false} {
 		if robocopyOK(c) != want {
 			t.Errorf("robocopyOK(%d) != %v", c, want)
@@ -26,7 +27,8 @@ func TestT3_P1_RobocopyExitCodes(t *testing.T) {
 	}
 }
 
-func TestT3_P2_ArgsAdminAndNot(t *testing.T) {
+// CV-QA-7: was TestT3_P2_ArgsAdminAndNot.
+func TestMove_T3_P2_ArgsAdminAndNot(t *testing.T) {
 	for _, admin := range []bool{true, false} {
 		a := strings.Join(robocopyArgs(`C:\s`, `D:\d`, admin), " ")
 		contains(t, a, `C:\s D:\d`, "/E", "/DCOPY:DAT", "/R:1", "/W:1", "/XJ")
@@ -39,7 +41,8 @@ func TestT3_P2_ArgsAdminAndNot(t *testing.T) {
 	}
 }
 
-func TestT3_P3_NestedAndSpecialNames(t *testing.T) {
+// CV-QA-7: was TestT3_P3_NestedAndSpecialNames.
+func TestMove_T3_P3_NestedAndSpecialNames(t *testing.T) {
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "ünï app & 100%"), filepath.Join(root, "out", "копия")
 	for _, d := range []string{"with space", "a&b", "100%PATH%", "нет", `x\y\z`, "empty ü"} {
@@ -57,7 +60,8 @@ func TestT3_P3_NestedAndSpecialNames(t *testing.T) {
 	}
 }
 
-func TestT3_P4_AttributesAndTimes(t *testing.T) {
+// CV-QA-7: was TestT3_P4_AttributesAndTimes.
+func TestMove_T3_P4_AttributesAndTimes(t *testing.T) {
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "app"), filepath.Join(root, "out")
 	mkApp(t, src)
@@ -86,7 +90,8 @@ func TestT3_P4_AttributesAndTimes(t *testing.T) {
 	}
 }
 
-func TestT3_P5_LongPath(t *testing.T) {
+// CV-QA-7: was TestT3_P5_LongPath.
+func TestMove_T3_P5_LongPath(t *testing.T) {
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "app"), filepath.Join(root, "out")
 	long := src
@@ -119,7 +124,8 @@ func aclOf(p string) string {
 	return strings.Join(keep, "|")
 }
 
-func TestT3_P6_DACLPreserved(t *testing.T) {
+// CV-QA-7: was TestT3_P6_DACLPreserved.
+func TestMove_T3_P6_DACLPreserved(t *testing.T) {
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "app"), filepath.Join(root, "out")
 	mkApp(t, src)
@@ -140,7 +146,8 @@ func TestT3_P6_DACLPreserved(t *testing.T) {
 	}
 }
 
-func TestT3_P7_OwnerPreserved(t *testing.T) {
+// CV-QA-7: was TestT3_P7_OwnerPreserved.
+func TestMove_T3_P7_OwnerPreserved(t *testing.T) {
 	if !elevated() {
 		t.Skip("owner and audit copy (/COPYALL) needs an elevated process; run the tests as admin to cover it")
 	}
@@ -159,7 +166,8 @@ func TestT3_P7_OwnerPreserved(t *testing.T) {
 	}
 }
 
-func TestT3_P8_EmptySource(t *testing.T) {
+// CV-QA-7: was TestT3_P8_EmptySource.
+func TestMove_T3_P8_EmptySource(t *testing.T) {
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "app"), filepath.Join(root, "out")
 	os.MkdirAll(src, 0o755)
@@ -171,7 +179,8 @@ func TestT3_P8_EmptySource(t *testing.T) {
 	}
 }
 
-func TestT3_P9_VerifyEqualTrees(t *testing.T) {
+// CV-QA-7: was TestT3_P9_VerifyEqualTrees.
+func TestMove_T3_P9_VerifyEqualTrees(t *testing.T) {
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	mkApp(t, a)
@@ -181,7 +190,8 @@ func TestT3_P9_VerifyEqualTrees(t *testing.T) {
 	}
 }
 
-func TestT3_P10_FindLinkNone(t *testing.T) {
+// CV-QA-7: was TestT3_P10_FindLinkNone.
+func TestMove_T3_P10_FindLinkNone(t *testing.T) {
 	a := filepath.Join(t.TempDir(), "a")
 	mkApp(t, a)
 	if l := findLink(a); l != "" {
@@ -189,7 +199,8 @@ func TestT3_P10_FindLinkNone(t *testing.T) {
 	}
 }
 
-func TestT3_P11_TailTrims(t *testing.T) {
+// CV-QA-7: was TestT3_P11_TailTrims.
+func TestMove_T3_P11_TailTrims(t *testing.T) {
 	var lines []string
 	for i := 0; i < 30; i++ {
 		lines = append(lines, fmt.Sprint("line", i))
@@ -203,7 +214,8 @@ func TestT3_P11_TailTrims(t *testing.T) {
 	}
 }
 
-func TestT3_P12_ListTreeCaseInsensitive(t *testing.T) {
+// CV-QA-7: was TestT3_P12_ListTreeCaseInsensitive.
+func TestMove_T3_P12_ListTreeCaseInsensitive(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "Sub"), 0o755)
 	os.WriteFile(filepath.Join(root, "Sub", "A.TXT"), []byte("abc"), 0o644)
@@ -216,7 +228,8 @@ func TestT3_P12_ListTreeCaseInsensitive(t *testing.T) {
 	}
 }
 
-func TestT3_N1_VerifyMissingAndSize(t *testing.T) {
+// CV-QA-7: was TestT3_N1_VerifyMissingAndSize.
+func TestMove_T3_N1_VerifyMissingAndSize(t *testing.T) {
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	mkApp(t, a)
@@ -230,7 +243,8 @@ func TestT3_N1_VerifyMissingAndSize(t *testing.T) {
 	contains(t, err.Error(), "size differs", "a.txt", "missing in copy", "b.bin")
 }
 
-func TestT3_N2_VerifyExtraFile(t *testing.T) {
+// CV-QA-7: was TestT3_N2_VerifyExtraFile.
+func TestMove_T3_N2_VerifyExtraFile(t *testing.T) {
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	mkApp(t, a)
@@ -243,7 +257,8 @@ func TestT3_N2_VerifyExtraFile(t *testing.T) {
 	contains(t, err.Error(), "extra in copy", "extra.txt")
 }
 
-func TestT3_N3_DiffCappedAtFive(t *testing.T) {
+// CV-QA-7: was TestT3_N3_DiffCappedAtFive.
+func TestMove_T3_N3_DiffCappedAtFive(t *testing.T) {
 	a := map[string]treeEntry{}
 	for i := 0; i < 8; i++ {
 		a[fmt.Sprintf("f%d", i)] = treeEntry{size: 1}
@@ -254,7 +269,8 @@ func TestT3_N3_DiffCappedAtFive(t *testing.T) {
 	}
 }
 
-func TestT3_N4_VerifyFailureRemovesTarget(t *testing.T) {
+// CV-QA-7: was TestT3_N4_VerifyFailureRemovesTarget.
+func TestMove_T3_N4_VerifyFailureRemovesTarget(t *testing.T) {
 	isolate(t)
 	verifyFn = func(a, b string) error { return errors.New("injected verify failure") }
 	_, src, dst := plan(t)
@@ -267,7 +283,8 @@ func TestT3_N4_VerifyFailureRemovesTarget(t *testing.T) {
 	}
 }
 
-func TestT3_N5_LinkInsideRefused(t *testing.T) {
+// CV-QA-7: was TestT3_N5_LinkInsideRefused.
+func TestMove_T3_N5_LinkInsideRefused(t *testing.T) {
 	_, src, dst := plan(t)
 	other := filepath.Join(filepath.Dir(src), "other")
 	os.MkdirAll(other, 0o755)
@@ -284,7 +301,8 @@ func TestT3_N5_LinkInsideRefused(t *testing.T) {
 	}
 }
 
-func TestT3_N6_RobocopyFailureReported(t *testing.T) {
+// CV-QA-7: was TestT3_N6_RobocopyFailureReported.
+func TestMove_T3_N6_RobocopyFailureReported(t *testing.T) {
 	root := t.TempDir()
 	dst := filepath.Join(root, "out")
 	err := copyVerified(bg, filepath.Join(root, "missing"), dst)
@@ -297,13 +315,15 @@ func TestT3_N6_RobocopyFailureReported(t *testing.T) {
 	}
 }
 
-func TestT3_N7_ListTreeMissingRoot(t *testing.T) {
+// CV-QA-7: was TestT3_N7_ListTreeMissingRoot.
+func TestMove_T3_N7_ListTreeMissingRoot(t *testing.T) {
 	if _, err := listTree(filepath.Join(t.TempDir(), "nope")); err == nil {
 		t.Fatal("expected error")
 	}
 }
 
-func TestT3_N8_VerifyMissingTargetFolder(t *testing.T) {
+// CV-QA-7: was TestT3_N8_VerifyMissingTargetFolder.
+func TestMove_T3_N8_VerifyMissingTargetFolder(t *testing.T) {
 	root := t.TempDir()
 	a := filepath.Join(root, "a")
 	mkApp(t, a)
@@ -313,7 +333,8 @@ func TestT3_N8_VerifyMissingTargetFolder(t *testing.T) {
 }
 
 // AC3: a copied file with another time fails verify.
-func TestMove11_N1_VerifyTimeDiffers(t *testing.T) {
+// CV-QA-7: was TestMove11_N1_VerifyTimeDiffers.
+func TestMove_11_N1_VerifyTimeDiffers(t *testing.T) {
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	mkApp(t, a)
@@ -336,7 +357,8 @@ func TestMove11_N1_VerifyTimeDiffers(t *testing.T) {
 }
 
 // AC3: on a time difference copyVerified removes the target and keeps the source.
-func TestMove11_N2_CopyVerifiedRemovesTargetOnTimeDiff(t *testing.T) {
+// CV-QA-7: was TestMove11_N2_CopyVerifiedRemovesTargetOnTimeDiff.
+func TestMove_11_N2_CopyVerifiedRemovesTargetOnTimeDiff(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	verifyFn = func(a, b string) error {
@@ -358,7 +380,8 @@ func TestMove11_N2_CopyVerifiedRemovesTargetOnTimeDiff(t *testing.T) {
 }
 
 // AC4: a real robocopy keeps file times, and folder times are not compared.
-func TestMove11_P1_RealCopyPassesAndFolderTimeIgnored(t *testing.T) {
+// CV-QA-7: was TestMove11_P1_RealCopyPassesAndFolderTimeIgnored.
+func TestMove_11_P1_RealCopyPassesAndFolderTimeIgnored(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := time.Now().Add(-48 * time.Hour)

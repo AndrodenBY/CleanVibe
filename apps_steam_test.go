@@ -20,7 +20,8 @@ const testVDF = `"libraryfolders"
 	}
 }`
 
-func TestSteamLibraries(t *testing.T) { // AC1
+// CV-QA-7: was TestSteamLibraries.
+func TestApps_SteamLibraries(t *testing.T) { // AC1
 	libs := steamLibraries(testVDF)
 	got := map[string]bool{}
 	for _, l := range libs {
@@ -31,7 +32,8 @@ func TestSteamLibraries(t *testing.T) { // AC1
 	}
 }
 
-func TestSteamGame(t *testing.T) { // AC2
+// CV-QA-7: was TestSteamGame.
+func TestApps_SteamGame(t *testing.T) { // AC2
 	acf := `"AppState"
 {
 	"appid"		"10"
@@ -51,7 +53,8 @@ func TestSteamGame(t *testing.T) { // AC2
 	}
 }
 
-func TestSteamGames(t *testing.T) { // AC3, AC4
+// CV-QA-7: was TestSteamGames.
+func TestApps_SteamGames(t *testing.T) { // AC3, AC4
 	root := t.TempDir()
 	sc := tscope(root)
 	lib := filepath.Join(root, "Steam")

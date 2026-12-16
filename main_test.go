@@ -85,6 +85,7 @@ func wantUsage(t *testing.T, r cliRes) {
 	}
 }
 
+// CV-QA-7: was TestCLI_Usage.
 func TestCLI_Usage(t *testing.T) {
 	for _, args := range [][]string{nil, {"--help"}, {"-h"}, {"bogus"}, {"move"}, {"move", "a"}, {"move", "a", "b", "c"}} {
 		t.Run("neg/"+strings.Join(args, "_")+" => exit 2 + usage", func(t *testing.T) {
@@ -93,6 +94,7 @@ func TestCLI_Usage(t *testing.T) {
 	}
 }
 
+// CV-QA-7: was TestCLI_RunsOnThisMachine.
 func TestCLI_RunsOnThisMachine(t *testing.T) {
 	for _, args := range [][]string{{"scan"}, {"clean"}, {"apps"}, {"orphans"}} {
 		t.Run("pos/"+args[0]+" => exit 0 + output", func(t *testing.T) {
@@ -118,6 +120,7 @@ func TestCLI_RunsOnThisMachine(t *testing.T) {
 	})
 }
 
+// CV-QA-7: was TestCLI_BadArgs.
 func TestCLI_BadArgs(t *testing.T) {
 	for _, args := range [][]string{
 		{"scan", "--bad"}, {"clean", "--bad"}, {"apps", "--bad"}, {"orphans", "--bad"},
@@ -135,6 +138,7 @@ func TestCLI_BadArgs(t *testing.T) {
 	}
 }
 
+// CV-QA-7: was TestCLI_MoveMissingSource.
 func TestCLI_MoveMissingSource(t *testing.T) {
 	d := t.TempDir()
 	dst := filepath.Join(d, "dst")

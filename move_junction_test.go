@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-func TestT6_P1_SpecialNames(t *testing.T) {
+// CV-QA-7: was TestT6_P1_SpecialNames.
+func TestMove_T6_P1_SpecialNames(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"plain", "a&b", "100%PATH%x", "c^d e", `x & echo hacked`, "ünï", "(paren) [br]"} {
 		target, link := filepath.Join(root, "t "+name), filepath.Join(root, "l "+name)
@@ -29,7 +30,8 @@ func TestT6_P1_SpecialNames(t *testing.T) {
 	}
 }
 
-func TestT6_P2_IsJunctionPlainFileMissing(t *testing.T) {
+// CV-QA-7: was TestT6_P2_IsJunctionPlainFileMissing.
+func TestMove_T6_P2_IsJunctionPlainFileMissing(t *testing.T) {
 	root := t.TempDir()
 	f := filepath.Join(root, "f")
 	os.WriteFile(f, nil, 0o644)
@@ -40,7 +42,8 @@ func TestT6_P2_IsJunctionPlainFileMissing(t *testing.T) {
 	}
 }
 
-func TestT6_P3_RemoveKeepsTarget(t *testing.T) {
+// CV-QA-7: was TestT6_P3_RemoveKeepsTarget.
+func TestMove_T6_P3_RemoveKeepsTarget(t *testing.T) {
 	root := t.TempDir()
 	target, link := filepath.Join(root, "t"), filepath.Join(root, "l")
 	mkApp(t, target)
@@ -55,7 +58,8 @@ func TestT6_P3_RemoveKeepsTarget(t *testing.T) {
 	}
 }
 
-func TestT6_P4_UnicodeTarget(t *testing.T) {
+// CV-QA-7: was TestT6_P4_UnicodeTarget.
+func TestMove_T6_P4_UnicodeTarget(t *testing.T) {
 	root := t.TempDir()
 	target, link := filepath.Join(root, "цель ü"), filepath.Join(root, "ссылка")
 	mkApp(t, target)
@@ -70,7 +74,8 @@ func TestT6_P4_UnicodeTarget(t *testing.T) {
 	}
 }
 
-func TestT6_N1_ExistingFolderUntouched(t *testing.T) {
+// CV-QA-7: was TestT6_N1_ExistingFolderUntouched.
+func TestMove_T6_N1_ExistingFolderUntouched(t *testing.T) {
 	root := t.TempDir()
 	target, link := filepath.Join(root, "t"), filepath.Join(root, "l")
 	os.MkdirAll(target, 0o755)
@@ -84,7 +89,8 @@ func TestT6_N1_ExistingFolderUntouched(t *testing.T) {
 	}
 }
 
-func TestT6_N2_TargetMissingNoLeftover(t *testing.T) {
+// CV-QA-7: was TestT6_N2_TargetMissingNoLeftover.
+func TestMove_T6_N2_TargetMissingNoLeftover(t *testing.T) {
 	root := t.TempDir()
 	link := filepath.Join(root, "l")
 	if err := makeJunction(link, filepath.Join(root, "nope")); err == nil || exists(link) {
@@ -92,7 +98,8 @@ func TestT6_N2_TargetMissingNoLeftover(t *testing.T) {
 	}
 }
 
-func TestT6_N3_TargetIsFile(t *testing.T) {
+// CV-QA-7: was TestT6_N3_TargetIsFile.
+func TestMove_T6_N3_TargetIsFile(t *testing.T) {
 	root := t.TempDir()
 	f, link := filepath.Join(root, "f"), filepath.Join(root, "l")
 	os.WriteFile(f, nil, 0o644)
@@ -101,7 +108,8 @@ func TestT6_N3_TargetIsFile(t *testing.T) {
 	}
 }
 
-func TestT6_N4_LinkParentMissing(t *testing.T) {
+// CV-QA-7: was TestT6_N4_LinkParentMissing.
+func TestMove_T6_N4_LinkParentMissing(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "t")
 	os.MkdirAll(target, 0o755)
@@ -111,7 +119,8 @@ func TestT6_N4_LinkParentMissing(t *testing.T) {
 	}
 }
 
-func TestT6_N5_NulInName(t *testing.T) {
+// CV-QA-7: was TestT6_N5_NulInName.
+func TestMove_T6_N5_NulInName(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(root, "t")
 	os.MkdirAll(target, 0o755)
@@ -123,7 +132,8 @@ func TestT6_N5_NulInName(t *testing.T) {
 	}
 }
 
-func TestT6_N6_LinkIsExistingFile(t *testing.T) {
+// CV-QA-7: was TestT6_N6_LinkIsExistingFile.
+func TestMove_T6_N6_LinkIsExistingFile(t *testing.T) {
 	root := t.TempDir()
 	target, link := filepath.Join(root, "t"), filepath.Join(root, "l")
 	os.MkdirAll(target, 0o755)

@@ -27,7 +27,8 @@ func rawTryLock(t *testing.T) error {
 	return nil
 }
 
-func TestLockPathNextToJournal(t *testing.T) {
+// CV-QA-7: was TestLockPathNextToJournal.
+func TestMove_LockPathNextToJournal(t *testing.T) {
 	if got, want := lockPath(), filepath.Join(filepath.Dir(journalPath()), "cleanvibe.lock"); got != want {
 		t.Fatalf("lock %s, want %s", got, want)
 	}
@@ -37,7 +38,8 @@ func TestLockPathNextToJournal(t *testing.T) {
 }
 
 // AC1 positive and negative: held while locked, free after release, nested call is a no-op.
-func TestLockHeldThenReleased(t *testing.T) {
+// CV-QA-7: was TestLockHeldThenReleased.
+func TestMove_LockHeldThenReleased(t *testing.T) {
 	unlock, err := acquireLock()
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +62,8 @@ func TestLockHeldThenReleased(t *testing.T) {
 }
 
 // AC1: every exit path of move (error path included) releases the lock.
-func TestLockReleasedAfterMoveError(t *testing.T) {
+// CV-QA-7: was TestLockReleasedAfterMoveError.
+func TestMove_LockReleasedAfterMoveError(t *testing.T) {
 	if err := moveCtxForTest(t); err == nil {
 		t.Fatal("expected an error for a missing source")
 	}
@@ -80,7 +83,8 @@ func moveCtxForTest(t *testing.T) error {
 	return move(filepath.Join(d, "missing"), filepath.Join(d, "dst"))
 }
 
-func TestE2ELockContention(t *testing.T) {
+// CV-QA-7: was TestE2ELockContention.
+func TestMove_E2E_LockContention(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	h := e2eHash(t, e.src)
@@ -123,7 +127,8 @@ func TestE2ELockContention(t *testing.T) {
 }
 
 // AC1 positive at process level: a normal move, then undo, both run without the lock stuck.
-func TestE2ELockFreeAfterNormalRun(t *testing.T) {
+// CV-QA-7: was TestE2ELockFreeAfterNormalRun.
+func TestMove_E2E_LockFreeAfterNormalRun(t *testing.T) {
 	e := newE2E(t)
 	e.register()
 	if out, code := e.move(); code != 0 {

@@ -9,7 +9,8 @@ import (
 
 // CV-E2E-4: kill the real binary at each journal step, then run "undo" with no argument.
 // The app folder must end fully moved or fully restored. Data is never lost.
-func TestE2ECrashRecovery(t *testing.T) {
+// CV-QA-7: was TestE2ECrashRecovery.
+func TestMove_E2E_CrashRecovery(t *testing.T) {
 	steps := []struct {
 		name string
 		env  []string // extra env besides CLEANVIBE_CRASH_AT

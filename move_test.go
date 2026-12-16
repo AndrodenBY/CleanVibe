@@ -2,7 +2,7 @@
 
 package main
 
-// Shared helpers for the move tests (CV-MOVE-T1..T8). Test names: TestT<n>_<P|N><k>_<Name>.
+// Shared helpers for the move tests (CV-MOVE-T1..T8). Test names: TestMove_T<n>_<P|N><k>_<Name> (CV-QA-7).
 
 import (
 	"context"
@@ -200,6 +200,7 @@ func plan(t *testing.T) (root, src, dst string) {
 }
 
 // CV-GO-3: when the junction fails and the old folder cannot be restored, the copy must stay.
+// CV-QA-7: was TestMove_JunctionFailRollbackFailKeepsCopy.
 func TestMove_JunctionFailRollbackFailKeepsCopy(t *testing.T) {
 	isolate(t)
 	crossVol(t)
@@ -224,7 +225,8 @@ func TestMove_JunctionFailRollbackFailKeepsCopy(t *testing.T) {
 }
 
 // CV-MOVE-9 AC1: default move leaves InstallLocation alone and journals the entry.
-func TestMove9_DefaultKeepsRegistry(t *testing.T) {
+// CV-QA-7: was TestMove9_DefaultKeepsRegistry.
+func TestMove_9_DefaultKeepsRegistry(t *testing.T) {
 	up := isolate(t)
 	updateRegistry = false
 	crossVol(t)
@@ -246,7 +248,8 @@ func TestMove9_DefaultKeepsRegistry(t *testing.T) {
 }
 
 // CV-MOVE-9 AC2 (positive) and AC3 (negative: write fails, move still completes with a warning).
-func TestMove9_UpdateRegistryOptIn(t *testing.T) {
+// CV-QA-7: was TestMove9_UpdateRegistryOptIn.
+func TestMove_9_UpdateRegistryOptIn(t *testing.T) {
 	up := isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -262,7 +265,8 @@ func TestMove9_UpdateRegistryOptIn(t *testing.T) {
 	}
 }
 
-func TestMove9_UpdateRegistryReadOnlyWarns(t *testing.T) {
+// CV-QA-7: was TestMove9_UpdateRegistryReadOnlyWarns.
+func TestMove_9_UpdateRegistryReadOnlyWarns(t *testing.T) {
 	up := isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -282,7 +286,8 @@ func TestMove9_UpdateRegistryReadOnlyWarns(t *testing.T) {
 }
 
 // CV-MOVE-9 AC4: a record from the old version (value rewritten to dst) still undoes.
-func TestMove9_OldRecordUndoRestores(t *testing.T) {
+// CV-QA-7: was TestMove9_OldRecordUndoRestores.
+func TestMove_9_OldRecordUndoRestores(t *testing.T) {
 	up := isolate(t)
 	updateRegistry = false // the new default must not stop undo of old records
 	crossVol(t)
@@ -305,7 +310,8 @@ func TestMove9_OldRecordUndoRestores(t *testing.T) {
 }
 
 // Negative for AC4: a value the user changed after the move is not overwritten.
-func TestMove9_UndoKeepsForeignValue(t *testing.T) {
+// CV-QA-7: was TestMove9_UndoKeepsForeignValue.
+func TestMove_9_UndoKeepsForeignValue(t *testing.T) {
 	up := isolate(t)
 	registerApp(t, up, `E:\user\other`)
 	r := &record{Dst: `D:\dst`, Reg: []regChange{{"HKCU", up + `\App`, `C:\src`}}}

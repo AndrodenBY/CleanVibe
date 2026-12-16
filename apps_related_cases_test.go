@@ -37,7 +37,8 @@ func lnk(flags uint32, idLen int, liFlags uint32, base, suffix string, baseOff, 
 	return append(out, li...)
 }
 
-func TestLnkCases(t *testing.T) {
+// CV-QA-7: was TestLnkCases.
+func TestApps_LnkCases(t *testing.T) {
 	good := lnk(2, 0, 1, `C:\Apps\X`, `\x.exe`, -1, -1, 0)
 	cases := []struct {
 		id   string
@@ -68,7 +69,8 @@ func TestLnkCases(t *testing.T) {
 	}
 }
 
-func TestAttachCases(t *testing.T) {
+// CV-QA-7: was TestAttachCases.
+func TestApps_AttachCases(t *testing.T) {
 	mk := func() []appInfo {
 		return []appInfo{{Name: "X", Dir: `C:\Apps\X`}, {Name: "XX", Dir: `C:\Apps\XX`}, {Name: "Spc", Dir: `C:\Apps\Ünï Spc`}}
 	}
@@ -103,7 +105,8 @@ func TestAttachCases(t *testing.T) {
 	})
 }
 
-func TestExpandAndReal(t *testing.T) {
+// CV-QA-7: was TestExpandAndReal.
+func TestApps_ExpandAndReal(t *testing.T) {
 	t.Setenv("CVTESTVAR", `C:\Zed`)
 	if got := expandEnvPct(`%CVTESTVAR%\bin;%NOPE_UNSET_VAR%`); got != `C:\Zed\bin;%NOPE_UNSET_VAR%` { // P6, N8
 		t.Errorf("got %q", got)

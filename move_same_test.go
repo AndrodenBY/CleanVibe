@@ -11,7 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestT5_P1_SameVolumeRename(t *testing.T) {
+// CV-QA-7: was TestT5_P1_SameVolumeRename.
+func TestMove_T5_P1_SameVolumeRename(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t) // the target parent does not exist yet (bug CV-MOVE-B1)
 	before, _ := os.Stat(filepath.Join(src, "sub", "a.txt"))
@@ -30,7 +31,8 @@ func TestT5_P1_SameVolumeRename(t *testing.T) {
 	}
 }
 
-func TestT5_P2_SameVolumeFunction(t *testing.T) {
+// CV-QA-7: was TestT5_P2_SameVolumeFunction.
+func TestMove_T5_P2_SameVolumeFunction(t *testing.T) {
 	// the default implementation, not the test hook
 	same := func(a, b string) bool { return strings.EqualFold(filepath.VolumeName(a), filepath.VolumeName(b)) }
 	if !same(`C:\a`, `c:\b`) || same(`C:\a`, `D:\b`) {
@@ -41,7 +43,8 @@ func TestT5_P2_SameVolumeFunction(t *testing.T) {
 	}
 }
 
-func TestT5_P3_RegistryUpdatedAndRestored(t *testing.T) {
+// CV-QA-7: was TestT5_P3_RegistryUpdatedAndRestored.
+func TestMove_T5_P3_RegistryUpdatedAndRestored(t *testing.T) {
 	up := isolate(t)
 	_, src, dst := plan(t)
 	registerApp(t, up, src)
@@ -59,7 +62,8 @@ func TestT5_P3_RegistryUpdatedAndRestored(t *testing.T) {
 	}
 }
 
-func TestT5_P4_SpecialNamesNestedEmpty(t *testing.T) {
+// CV-QA-7: was TestT5_P4_SpecialNamesNestedEmpty.
+func TestMove_T5_P4_SpecialNamesNestedEmpty(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "ünï & 100% app"), filepath.Join(root, "moved ü & dir", "new name")
@@ -82,7 +86,8 @@ func TestT5_P4_SpecialNamesNestedEmpty(t *testing.T) {
 	}
 }
 
-func TestT5_P5_EmptySourceFolder(t *testing.T) {
+// CV-QA-7: was TestT5_P5_EmptySourceFolder.
+func TestMove_T5_P5_EmptySourceFolder(t *testing.T) {
 	isolate(t)
 	root := t.TempDir()
 	src, dst := filepath.Join(root, "empty"), filepath.Join(root, "moved")
@@ -101,7 +106,8 @@ func TestT5_P5_EmptySourceFolder(t *testing.T) {
 	}
 }
 
-func TestT5_P6_ReadOnlyFile(t *testing.T) {
+// CV-QA-7: was TestT5_P6_ReadOnlyFile.
+func TestMove_T5_P6_ReadOnlyFile(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	ro := filepath.Join(src, "sub", "a.txt")
@@ -120,7 +126,8 @@ func TestT5_P6_ReadOnlyFile(t *testing.T) {
 	}
 }
 
-func TestT5_P7_RecoverCopyingAfterRename(t *testing.T) {
+// CV-QA-7: was TestT5_P7_RecoverCopyingAfterRename.
+func TestMove_T5_P7_RecoverCopyingAfterRename(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(filepath.Dir(dst), 0o755)
@@ -134,7 +141,8 @@ func TestT5_P7_RecoverCopyingAfterRename(t *testing.T) {
 	}
 }
 
-func TestT5_P8_RecoverLinkedNoJunction(t *testing.T) {
+// CV-QA-7: was TestT5_P8_RecoverLinkedNoJunction.
+func TestMove_T5_P8_RecoverLinkedNoJunction(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(filepath.Dir(dst), 0o755)
@@ -149,7 +157,8 @@ func TestT5_P8_RecoverLinkedNoJunction(t *testing.T) {
 	}
 }
 
-func TestT5_N1_RenameFailsFileOpen(t *testing.T) {
+// CV-QA-7: was TestT5_N1_RenameFailsFileOpen.
+func TestMove_T5_N1_RenameFailsFileOpen(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	lockOpen(t, filepath.Join(src, "sub", "a.txt"))
@@ -162,7 +171,8 @@ func TestT5_N1_RenameFailsFileOpen(t *testing.T) {
 	}
 }
 
-func TestT5_N2_JunctionFailsRevertsRename(t *testing.T) {
+// CV-QA-7: was TestT5_N2_JunctionFailsRevertsRename.
+func TestMove_T5_N2_JunctionFailsRevertsRename(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	failJunction()
@@ -175,7 +185,8 @@ func TestT5_N2_JunctionFailsRevertsRename(t *testing.T) {
 	}
 }
 
-func TestT5_N3_UndoRenameBackFailsRelinks(t *testing.T) {
+// CV-QA-7: was TestT5_N3_UndoRenameBackFailsRelinks.
+func TestMove_T5_N3_UndoRenameBackFailsRelinks(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	if err := move(src, dst); err != nil {
@@ -190,7 +201,8 @@ func TestT5_N3_UndoRenameBackFailsRelinks(t *testing.T) {
 	}
 }
 
-func TestT5_N4_RecoverCopyingNothingMoved(t *testing.T) {
+// CV-QA-7: was TestT5_N4_RecoverCopyingNothingMoved.
+func TestMove_T5_N4_RecoverCopyingNothingMoved(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	rec(src, dst, stCopying, true).save()
@@ -202,7 +214,8 @@ func TestT5_N4_RecoverCopyingNothingMoved(t *testing.T) {
 	}
 }
 
-func TestT5_N5_TargetExistsRefused(t *testing.T) {
+// CV-QA-7: was TestT5_N5_TargetExistsRefused.
+func TestMove_T5_N5_TargetExistsRefused(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	os.MkdirAll(dst, 0o755)
@@ -216,7 +229,8 @@ func TestT5_N5_TargetExistsRefused(t *testing.T) {
 }
 
 // CV-MOVE-B1: the target parent cannot be created.
-func TestB1_ParentBlockedRollsBack(t *testing.T) {
+// CV-QA-7: was TestB1_ParentBlockedRollsBack.
+func TestMove_B1_ParentBlockedRollsBack(t *testing.T) {
 	isolate(t)
 	root, src, _ := plan(t)
 	blocker := filepath.Join(root, "file")

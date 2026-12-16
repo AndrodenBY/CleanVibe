@@ -29,7 +29,8 @@ func tscope(root string) scope {
 	return scope{Drive: filepath.VolumeName(root), Win: filepath.Join(root, "Windows")}
 }
 
-func TestResolveDir(t *testing.T) {
+// CV-QA-7: was TestResolveDir.
+func TestApps_ResolveDir(t *testing.T) {
 	root := t.TempDir()
 	sc := tscope(root)
 	reg := tmkdir(t, root, "Apps", "Reg")
@@ -72,7 +73,8 @@ func TestResolveDir(t *testing.T) {
 	}
 }
 
-func TestIsSystemEntry(t *testing.T) { // AC4
+// CV-QA-7: was TestIsSystemEntry.
+func TestApps_IsSystemEntry(t *testing.T) { // AC4
 	for _, e := range []rawEntry{
 		{Name: ""}, {Name: "X", System: true}, {Name: "X", Parent: "Y"},
 		{Name: "KB123456"}, {Name: "Update (KB5001)"}, {Name: "X", ReleaseType: "Security Update"},
@@ -86,7 +88,8 @@ func TestIsSystemEntry(t *testing.T) { // AC4
 	}
 }
 
-func TestCmdPath(t *testing.T) {
+// CV-QA-7: was TestCmdPath.
+func TestApps_CmdPath(t *testing.T) {
 	for in, want := range map[string]string{
 		`"C:\a b\u.exe" /S`: `C:\a b\u.exe`,
 		`C:\a\u.exe /S`:     `C:\a\u.exe`,

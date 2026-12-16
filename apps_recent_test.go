@@ -24,7 +24,8 @@ func ago(d int) string {
 	return time.Date(2026, 6, 15, 0, 0, 0, 0, time.Local).AddDate(0, 0, -d).Format("20060102")
 }
 
-func TestRecentAC1(t *testing.T) {
+// CV-QA-7: was TestRecentAC1.
+func TestApps_RecentAC1(t *testing.T) {
 	apps := []appInfo{
 		{Name: "Old", Dir: `C:\a\old`, InstallDate: ago(30), Size: 1},
 		{Name: "Three", Dir: `C:\a\three`, InstallDate: ago(3), Size: 1},
@@ -51,7 +52,8 @@ func TestRecentAC1(t *testing.T) {
 	}
 }
 
-func TestRecentAC2(t *testing.T) {
+// CV-QA-7: was TestRecentAC2.
+func TestApps_RecentAC2(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.Local)
 	apps := []appInfo{
 		{Name: "NoDate", Dir: `C:\a\nodate`, Size: 1},
@@ -72,7 +74,8 @@ func TestRecentAC2(t *testing.T) {
 	}
 }
 
-func TestRecentAC3(t *testing.T) {
+// CV-QA-7: was TestRecentAC3.
+func TestApps_RecentAC3(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.Local)
 	apps := []appInfo{}
 	for i, bad := range []string{"garbage", "2026", "20261345", "99991231", ""} { // 99991231 is in the future
@@ -91,7 +94,8 @@ func TestRecentAC3(t *testing.T) {
 	}
 }
 
-func TestRecentArgs(t *testing.T) {
+// CV-QA-7: was TestRecentArgs.
+func TestApps_RecentArgs(t *testing.T) {
 	if n, d, err := parseRecentArgs([]string{"5", "--days", "3"}); err != nil || n != 5 || d != 3 {
 		t.Errorf("got %d %d %v", n, d, err)
 	}
@@ -108,7 +112,8 @@ func TestRecentArgs(t *testing.T) {
 	}
 }
 
-func TestRegistryAppsKeepsInstallDate(t *testing.T) {
+// CV-QA-7: was TestRegistryAppsKeepsInstallDate.
+func TestApps_RegistryAppsKeepsInstallDate(t *testing.T) {
 	root := t.TempDir()
 	d := tmkdir(t, root, "Apps", "X")
 	old, oldM := readEntriesFn, msiPathsFn

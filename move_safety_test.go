@@ -11,7 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func TestT8_P1_PathRulesAccepted(t *testing.T) {
+// CV-QA-7: was TestT8_P1_PathRulesAccepted.
+func TestMove_T8_P1_PathRulesAccepted(t *testing.T) {
 	pf := os.Getenv("ProgramFiles")
 	for _, c := range [][2]string{
 		{`C:\apps\x`, `D:\apps\x`},
@@ -27,34 +28,39 @@ func TestT8_P1_PathRulesAccepted(t *testing.T) {
 	}
 }
 
-func TestT8_P2_PreflightAccepts(t *testing.T) {
+// CV-QA-7: was TestT8_P2_PreflightAccepts.
+func TestMove_T8_P2_PreflightAccepts(t *testing.T) {
 	_, src, dst := plan(t)
 	if err := preflight(src, dst); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestT8_P3_UnicodeSpaceAmpersandAccepted(t *testing.T) {
+// CV-QA-7: was TestT8_P3_UnicodeSpaceAmpersandAccepted.
+func TestMove_T8_P3_UnicodeSpaceAmpersandAccepted(t *testing.T) {
 	if err := pathRules(`C:\Ünï & 100%\app x`, `D:\дир & %PATH%\new`); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestT8_N1_NestedTargetRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N1_NestedTargetRefused.
+func TestMove_T8_N1_NestedTargetRefused(t *testing.T) {
 	err := pathRules(`C:\apps\x`, `C:\apps\x\inner\y`)
 	if err == nil || !strings.Contains(err.Error(), "inside the source") {
 		t.Fatalf("got %v", err)
 	}
 }
 
-func TestT8_N2_SourceInsideTargetRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N2_SourceInsideTargetRefused.
+func TestMove_T8_N2_SourceInsideTargetRefused(t *testing.T) {
 	err := pathRules(`C:\apps\x\inner`, `C:\apps\x`)
 	if err == nil || !strings.Contains(err.Error(), "inside the target") {
 		t.Fatalf("got %v", err)
 	}
 }
 
-func TestT8_N3_ProtectedRootsRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N3_ProtectedRootsRefused.
+func TestMove_T8_N3_ProtectedRootsRefused(t *testing.T) {
 	roots := []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramData"), os.Getenv("SystemDrive") + `\Users`}
 	n := 0
 	for _, r := range roots {
@@ -73,7 +79,8 @@ func TestT8_N3_ProtectedRootsRefused(t *testing.T) {
 	}
 }
 
-func TestT8_N4_WindowsPathsRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N4_WindowsPathsRefused.
+func TestMove_T8_N4_WindowsPathsRefused(t *testing.T) {
 	win := os.Getenv("WINDIR")
 	for _, p := range []string{win, win + `\Fonts`, win + `\System32\drivers`, `C:\Program Files\WindowsApps\Some.App_1.0`} {
 		if err := pathRules(p, `D:\x`); err == nil || !strings.Contains(err.Error(), "system path") {
@@ -82,13 +89,15 @@ func TestT8_N4_WindowsPathsRefused(t *testing.T) {
 	}
 }
 
-func TestT8_N5_DriveRootRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N5_DriveRootRefused.
+func TestMove_T8_N5_DriveRootRefused(t *testing.T) {
 	if err := pathRules(`C:\`, `D:\x`); err == nil || !strings.Contains(err.Error(), "drive root") {
 		t.Fatalf("got %v", err)
 	}
 }
 
-func TestT8_N6_UncAndRelativeTargetRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N6_UncAndRelativeTargetRefused.
+func TestMove_T8_N6_UncAndRelativeTargetRefused(t *testing.T) {
 	for _, dst := range []string{`\\server\share\x`, `rel\dir`, `\nodrive\x`} {
 		if err := pathRules(`C:\apps\x`, dst); err == nil || !strings.Contains(err.Error(), "drive letter") {
 			t.Errorf("pathRules(.., %s) = %v", dst, err)
@@ -96,7 +105,8 @@ func TestT8_N6_UncAndRelativeTargetRefused(t *testing.T) {
 	}
 }
 
-func TestT8_N7_PreflightSourceProblems(t *testing.T) {
+// CV-QA-7: was TestT8_N7_PreflightSourceProblems.
+func TestMove_T8_N7_PreflightSourceProblems(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "f")
 	os.WriteFile(file, nil, 0o644)
@@ -118,7 +128,8 @@ func TestT8_N7_PreflightSourceProblems(t *testing.T) {
 	}
 }
 
-func TestT8_N8_TargetExistsRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N8_TargetExistsRefused.
+func TestMove_T8_N8_TargetExistsRefused(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	mkApp(t, dst)
@@ -130,7 +141,8 @@ func TestT8_N8_TargetExistsRefused(t *testing.T) {
 	}
 }
 
-func TestT8_N9_NonFixedDriveRefused(t *testing.T) {
+// CV-QA-7: was TestT8_N9_NonFixedDriveRefused.
+func TestMove_T8_N9_NonFixedDriveRefused(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	for _, dt := range []uint32{windows.DRIVE_REMOVABLE, windows.DRIVE_REMOTE, windows.DRIVE_CDROM, windows.DRIVE_UNKNOWN} {
@@ -145,7 +157,8 @@ func TestT8_N9_NonFixedDriveRefused(t *testing.T) {
 	}
 }
 
-func TestT8_N10_BackupRemovalFailureWarns(t *testing.T) {
+// CV-QA-7: was TestT8_N10_BackupRemovalFailureWarns.
+func TestMove_T8_N10_BackupRemovalFailureWarns(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	removeAllFn = func(string) error { return os.ErrPermission }
@@ -162,7 +175,8 @@ func TestT8_N10_BackupRemovalFailureWarns(t *testing.T) {
 	}
 }
 
-func TestT8_N11_MoveNestedTargetNothingChanged(t *testing.T) {
+// CV-QA-7: was TestT8_N11_MoveNestedTargetNothingChanged.
+func TestMove_T8_N11_MoveNestedTargetNothingChanged(t *testing.T) {
 	isolate(t)
 	_, src, _ := plan(t)
 	err := move(src, filepath.Join(src, "inner"))

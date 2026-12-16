@@ -37,7 +37,8 @@ func runGuardedJournal(m *testing.M) int {
 	return code
 }
 
-func TestJournalPathHome(t *testing.T) {
+// CV-QA-7: was TestJournalPathHome.
+func TestMove_JournalPathHome(t *testing.T) {
 	t.Setenv("CLEANVIBE_HOME", `C:\x`)
 	t.Setenv("LOCALAPPDATA", `C:\other`)
 	if got := defaultJournalPath(); got != `C:\x\moves.json` {
@@ -50,7 +51,8 @@ func TestJournalPathHome(t *testing.T) {
 }
 
 // The guard only catches a change if the test run can see it: unit tests must never use the default path.
-func TestJournalPathIsTempInTests(t *testing.T) {
+// CV-QA-7: was TestJournalPathIsTempInTests.
+func TestMove_JournalPathIsTempInTests(t *testing.T) {
 	if p := journalPath(); p == defaultJournalPath() {
 		t.Fatalf("tests use the real journal path %s", p)
 	}

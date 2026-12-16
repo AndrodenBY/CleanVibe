@@ -19,7 +19,8 @@ func movedEnv(t *testing.T) (*e2eEnv, string) {
 }
 
 // CV-E2E-2 AC1-AC3
-func TestE2EUndo(t *testing.T) {
+// CV-QA-7: was TestE2EUndo.
+func TestMove_E2E_Undo(t *testing.T) {
 	e, h := movedEnv(t)
 	out, code := e.run(nil, "undo", e.src)
 	if code != 0 {
@@ -46,7 +47,8 @@ func TestE2EUndo(t *testing.T) {
 }
 
 // AC4: second undo fails and changes nothing.
-func TestE2EUndoTwice(t *testing.T) {
+// CV-QA-7: was TestE2EUndoTwice.
+func TestMove_E2E_UndoTwice(t *testing.T) {
 	e, h := movedEnv(t)
 	if out, code := e.run(nil, "undo", e.src); code != 0 {
 		t.Fatal(out)
@@ -61,7 +63,8 @@ func TestE2EUndoTwice(t *testing.T) {
 }
 
 // AC5: no journal.
-func TestE2EUndoNoJournal(t *testing.T) {
+// CV-QA-7: was TestE2EUndoNoJournal.
+func TestMove_E2E_UndoNoJournal(t *testing.T) {
 	e := newE2E(t)
 	h := e2eHash(t, e.src)
 	out, code := e.run(nil, "undo", e.src)
@@ -74,7 +77,8 @@ func TestE2EUndoNoJournal(t *testing.T) {
 }
 
 // AC6: app runs from the new place, undo refuses, junction and target stay.
-func TestE2EUndoWhileRunning(t *testing.T) {
+// CV-QA-7: was TestE2EUndoWhileRunning.
+func TestMove_E2E_UndoWhileRunning(t *testing.T) {
 	e, h := movedEnv(t)
 	e2eStartFake(t, e.dst)
 	out, code := e.run(nil, "undo", e.src)

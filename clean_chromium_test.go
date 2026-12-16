@@ -49,7 +49,8 @@ func cleanChromium(t *testing.T, r clRule, yes bool, env clEnv) (string, clRepor
 	return b.String(), rep
 }
 
-func TestChromiumUniversal(t *testing.T) { // CV-CLEAN-14 AC1, AC3
+// CV-QA-7: was TestChromiumUniversal.
+func TestClean_ChromiumUniversal(t *testing.T) { // CV-CLEAN-14 AC1, AC3
 	app, local, r := chromiumEnv(t)
 	mkChromium(t, filepath.Join(app, "Foo"))
 	mkChromium(t, filepath.Join(local, "Bar"))
@@ -80,7 +81,8 @@ func TestChromiumUniversal(t *testing.T) { // CV-CLEAN-14 AC1, AC3
 	}
 }
 
-func TestChromiumNegative(t *testing.T) { // CV-CLEAN-14 AC2 and the one-marker case
+// CV-QA-7: was TestChromiumNegative.
+func TestClean_ChromiumNegative(t *testing.T) { // CV-CLEAN-14 AC2 and the one-marker case
 	app, local, r := chromiumEnv(t)
 	// plain app with a Cache folder, no markers
 	clWrite(t, filepath.Join(app, "Plain", "Cache", "x.bin"), "12345")
@@ -112,7 +114,8 @@ func TestChromiumNegative(t *testing.T) { // CV-CLEAN-14 AC2 and the one-marker 
 	}
 }
 
-func TestChromiumRunningKeepDeny(t *testing.T) { // CV-CLEAN-14 AC4 and keep list
+// CV-QA-7: was TestChromiumRunningKeepDeny.
+func TestClean_ChromiumRunningKeepDeny(t *testing.T) { // CV-CLEAN-14 AC4 and keep list
 	app, _, r := chromiumEnv(t)
 	mkChromium(t, filepath.Join(app, "Foo"))
 	mkChromium(t, filepath.Join(app, "Other"))
@@ -136,7 +139,8 @@ func TestChromiumRunningKeepDeny(t *testing.T) { // CV-CLEAN-14 AC4 and keep lis
 	}
 }
 
-func TestChromiumLinkAndOverlap(t *testing.T) {
+// CV-QA-7: was TestChromiumLinkAndOverlap.
+func TestClean_ChromiumLinkAndOverlap(t *testing.T) {
 	app, _, r := chromiumEnv(t)
 	real := t.TempDir()
 	mkChromium(t, real)
@@ -155,7 +159,8 @@ func TestChromiumLinkAndOverlap(t *testing.T) {
 	}
 }
 
-func TestChromiumOwnerExes(t *testing.T) { // exe of the owning app, not only the folder name
+// CV-QA-7: was TestChromiumOwnerExes.
+func TestClean_ChromiumOwnerExes(t *testing.T) { // exe of the owning app, not only the folder name
 	app, _, r := chromiumEnv(t)
 	mkChromium(t, filepath.Join(app, "Foo"))
 	clOwnerExesFn = func(p string) []string {

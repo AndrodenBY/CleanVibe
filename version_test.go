@@ -25,7 +25,8 @@ func buildVersioned(t *testing.T, ldflags string) string {
 	return exe
 }
 
-func TestVersion(t *testing.T) { // CV-CI-1 AC1-AC3
+// CV-QA-7: was TestVersion.
+func TestCLI_Version(t *testing.T) { // CV-CI-1 AC1-AC3
 	dev := buildVersioned(t, "")
 	set := buildVersioned(t, "-X main.version=1.2.3")
 	for _, c := range []struct{ exe, arg, want string }{

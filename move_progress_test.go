@@ -12,11 +12,13 @@ import (
 	"time"
 )
 
-func TestT7_P1_ProgressLineFormat(t *testing.T) {
+// CV-QA-7: was TestT7_P1_ProgressLineFormat.
+func TestMove_T7_P1_ProgressLineFormat(t *testing.T) {
 	contains(t, progressLine(512, 1024), "512 B", "1.0 KB", "(50%)")
 }
 
-func TestT7_P2_ReportProgressOnTick(t *testing.T) {
+// CV-QA-7: was TestT7_P2_ReportProgressOnTick.
+func TestMove_T7_P2_ReportProgressOnTick(t *testing.T) {
 	dst := t.TempDir()
 	mkApp(t, dst)
 	tick, done, lines := make(chan time.Time), make(chan struct{}), make(chan string, 10)
@@ -33,7 +35,8 @@ func TestT7_P2_ReportProgressOnTick(t *testing.T) {
 	}
 }
 
-func TestT7_P3_CancelMidCopyRollsBack(t *testing.T) {
+// CV-QA-7: was TestT7_P3_CancelMidCopyRollsBack.
+func TestMove_T7_P3_CancelMidCopyRollsBack(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -49,7 +52,8 @@ func TestT7_P3_CancelMidCopyRollsBack(t *testing.T) {
 	}
 }
 
-func TestT7_P4_PreCancelledRollsBack(t *testing.T) {
+// CV-QA-7: was TestT7_P4_PreCancelledRollsBack.
+func TestMove_T7_P4_PreCancelledRollsBack(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -64,7 +68,8 @@ func TestT7_P4_PreCancelledRollsBack(t *testing.T) {
 	}
 }
 
-func TestT7_P5_CancelDuringCommitIgnored(t *testing.T) {
+// CV-QA-7: was TestT7_P5_CancelDuringCommitIgnored.
+func TestMove_T7_P5_CancelDuringCommitIgnored(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -78,7 +83,8 @@ func TestT7_P5_CancelDuringCommitIgnored(t *testing.T) {
 	}
 }
 
-func TestT7_P6_UndoCancelRelinks(t *testing.T) {
+// CV-QA-7: was TestT7_P6_UndoCancelRelinks.
+func TestMove_T7_P6_UndoCancelRelinks(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -95,15 +101,18 @@ func TestT7_P6_UndoCancelRelinks(t *testing.T) {
 	}
 }
 
-func TestT7_N1_PercentCapped(t *testing.T) {
+// CV-QA-7: was TestT7_N1_PercentCapped.
+func TestMove_T7_N1_PercentCapped(t *testing.T) {
 	contains(t, progressLine(2000, 1000), "(100%)")
 }
 
-func TestT7_N2_ZeroTotalIs100(t *testing.T) {
+// CV-QA-7: was TestT7_N2_ZeroTotalIs100.
+func TestMove_T7_N2_ZeroTotalIs100(t *testing.T) {
 	contains(t, progressLine(0, 0), "(100%)")
 }
 
-func TestT7_N3_NoStuckRecordAfterCancel(t *testing.T) {
+// CV-QA-7: was TestT7_N3_NoStuckRecordAfterCancel.
+func TestMove_T7_N3_NoStuckRecordAfterCancel(t *testing.T) {
 	isolate(t)
 	crossVol(t)
 	_, src, dst := plan(t)
@@ -117,7 +126,8 @@ func TestT7_N3_NoStuckRecordAfterCancel(t *testing.T) {
 	}
 }
 
-func TestT7_N4_CancelErrorIsSentinel(t *testing.T) {
+// CV-QA-7: was TestT7_N4_CancelErrorIsSentinel.
+func TestMove_T7_N4_CancelErrorIsSentinel(t *testing.T) {
 	root := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -127,7 +137,8 @@ func TestT7_N4_CancelErrorIsSentinel(t *testing.T) {
 	}
 }
 
-func TestT7_N5_ReportProgressStopsOnDone(t *testing.T) {
+// CV-QA-7: was TestT7_N5_ReportProgressStopsOnDone.
+func TestMove_T7_N5_ReportProgressStopsOnDone(t *testing.T) {
 	done := make(chan struct{})
 	close(done)
 	called := false

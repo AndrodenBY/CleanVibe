@@ -36,7 +36,8 @@ func clRun(d, mode string, keep []string, dry bool) clStats {
 	return it.run(dry, false, keep)
 }
 
-func TestCleanT1_DenyList(t *testing.T) {
+// CV-QA-7: was TestCleanT1_DenyList.
+func TestClean_T1_DenyList(t *testing.T) {
 	prof, win := os.Getenv("USERPROFILE"), os.Getenv("WINDIR")
 	pf, pf86 := os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")
 	local, roam := os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")
@@ -104,7 +105,8 @@ func TestCleanT1_DenyList(t *testing.T) {
 	}
 }
 
-func TestCleanT1_DenyStopsDelete(t *testing.T) {
+// CV-QA-7: was TestCleanT1_DenyStopsDelete.
+func TestClean_T1_DenyStopsDelete(t *testing.T) {
 	// Dry runs only: the deny list must refuse before anything is counted.
 	for _, p := range []string{`C:\`, os.Getenv("USERPROFILE"), os.Getenv("WINDIR"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")} {
 		p := p
@@ -128,7 +130,8 @@ func clKeepTree(t *testing.T) (root, d string) {
 	return
 }
 
-func TestCleanT1_Whitelist(t *testing.T) {
+// CV-QA-7: was TestCleanT1_Whitelist.
+func TestClean_T1_Whitelist(t *testing.T) {
 	all := []string{`a.txt`, `sub\b.txt`, `keepdir\x\y.txt`, `keeper.txt`, `ünï code\f.txt`, `with space\g.txt`}
 	cases := []struct {
 		name  string
@@ -219,7 +222,8 @@ func TestCleanT1_Whitelist(t *testing.T) {
 	})
 }
 
-func TestCleanT1_Links(t *testing.T) {
+// CV-QA-7: was TestCleanT1_Links.
+func TestClean_T1_Links(t *testing.T) {
 	mk := func(t *testing.T) (root, target string) {
 		root = t.TempDir()
 		target = filepath.Join(root, "target")
@@ -345,7 +349,8 @@ func TestCleanT1_Links(t *testing.T) {
 	})
 }
 
-func TestCleanT1_Files(t *testing.T) {
+// CV-QA-7: was TestCleanT1_Files.
+func TestClean_T1_Files(t *testing.T) {
 	pos(t, "read-only file => deleted", func(t *testing.T) {
 		d := filepath.Join(t.TempDir(), "d")
 		clWrite(t, filepath.Join(d, "ro.txt"), "x")

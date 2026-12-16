@@ -31,7 +31,8 @@ const okRule = `{"id":"%s","name":"N","kind":"dir","paths":["%%TEMP%%\\x"],"safe
 
 func rule(id string) string { return strings.Replace(okRule, "%s", id, 1) }
 
-func TestRulesCmd(t *testing.T) { // CV-CLEAN-10
+// CV-QA-7: was TestRulesCmd.
+func TestRules_Cmd(t *testing.T) { // CV-CLEAN-10
 	missing := filepath.Join(t.TempDir(), "none.json")
 	t.Run("AC1 list built-in and user, admin marked", func(t *testing.T) {
 		p := writeRules(t, "["+rule("mine")+"]")

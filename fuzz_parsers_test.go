@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-func FuzzVDF(f *testing.F) {
+// CV-QA-7: was FuzzVDF.
+func FuzzApps_VDF(f *testing.F) {
 	for _, s := range []string{
 		``, `"libraryfolders" { "0" { "path" "D:\\Games" } "1" "E:\\Lib" }`,
 		`"AppState" { "name" "X" "installdir" "X" "SizeOnDisk" "12" }`,
@@ -33,7 +34,8 @@ func fuzzFile(t *testing.T, data []byte) string {
 	return p
 }
 
-func FuzzJournalReader(f *testing.F) {
+// CV-QA-7: was FuzzJournalReader.
+func FuzzMove_JournalReader(f *testing.F) {
 	for _, s := range []string{``, `[]`, `null`, `[{"id":"1","src":"a","dst":"b","state":"done","pid":1}]`, `[{"reg":[{}]}]`, `{`, `[1,2]`} {
 		f.Add([]byte(s))
 	}
@@ -52,7 +54,8 @@ func FuzzJournalReader(f *testing.F) {
 	})
 }
 
-func FuzzSnapshotReader(f *testing.F) {
+// CV-QA-7: was FuzzSnapshotReader.
+func FuzzApps_SnapshotReader(f *testing.F) {
 	for _, s := range []string{``, `[]`, `null`, `[{"name":"a","dir":"C:\\a"}]`, `[{}]`, `{`, `"x"`} {
 		f.Add([]byte(s), []byte(s))
 	}

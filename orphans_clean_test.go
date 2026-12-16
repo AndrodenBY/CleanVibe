@@ -33,7 +33,8 @@ func runClean(t *testing.T, local, roaming string, args ...string) (string, erro
 	return w.String(), err
 }
 
-func TestOrphansClean(t *testing.T) { // CV-ORPH-3
+// CV-QA-7: was TestOrphansClean.
+func TestOrphans_Clean(t *testing.T) { // CV-ORPH-3
 	t.Run("AC1 dry run: would recycle, nothing changes", func(t *testing.T) {
 		root, local, roaming, rec := cleanSetup(t)
 		before := tree(t, root)
@@ -143,7 +144,8 @@ func exec_mklink(link, target string) (string, error) {
 	return string(out), err
 }
 
-func TestClassify(t *testing.T) { // CV-ORPH-5 AC-T, AC1, AC2, AC4
+// CV-QA-7: was TestClassify.
+func TestOrphans_Classify(t *testing.T) { // CV-ORPH-5 AC-T, AC1, AC2, AC4
 	big := folderFacts{HasData: true, Size: 60 << 20}
 	for _, tc := range []struct {
 		name    string
@@ -173,7 +175,8 @@ func TestClassify(t *testing.T) { // CV-ORPH-5 AC-T, AC1, AC2, AC4
 	}
 }
 
-func TestGatherFactsClassFlags(t *testing.T) {
+// CV-QA-7: was TestGatherFactsClassFlags.
+func TestOrphans_GatherFactsClassFlags(t *testing.T) {
 	root := t.TempDir()
 	ttouch(t, filepath.Join(root, "A", "Saves", "s1.dat"))
 	ttouch(t, filepath.Join(root, "B", "settings.json"))
@@ -189,7 +192,8 @@ func TestGatherFactsClassFlags(t *testing.T) {
 	}
 }
 
-func TestOrphansCleanUserdata(t *testing.T) { // CV-ORPH-5
+// CV-QA-7: was TestOrphansCleanUserdata.
+func TestOrphans_CleanUserdata(t *testing.T) { // CV-ORPH-5
 	t.Run("AC1 matched cache recycled, labels printed", func(t *testing.T) {
 		_, local, roaming, rec := cleanSetup(t)
 		snap := filepath.Join(t.TempDir(), "snap.json")

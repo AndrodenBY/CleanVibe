@@ -9,7 +9,8 @@ import (
 	"testing"
 )
 
-func FuzzRulesLoadMerge(f *testing.F) {
+// CV-QA-7: was FuzzRulesLoadMerge.
+func FuzzRules_LoadMerge(f *testing.F) {
 	for _, s := range []string{
 		`[]`, `null`, `[{"id":"a","name":"A","kind":"dir","paths":["%TEMP%"],"safe":true}]`,
 		`[{"id":"a","name":"A","kind":"x","paths":["p"]}]`, `[{"id":"a"},{"id":"a"}]`, `{`, ``, `[1]`,
@@ -30,7 +31,8 @@ func FuzzRulesLoadMerge(f *testing.F) {
 	})
 }
 
-func FuzzExpand(f *testing.F) {
+// CV-QA-7: was FuzzExpand.
+func FuzzRules_Expand(f *testing.F) {
 	for _, s := range []string{"", "%", "%%", "%TEMP%", `%TEMP%\x`, "%NOPE%", "a%b", "%TEMP%%TEMP%", "%\x00%"} {
 		f.Add(s)
 	}
@@ -62,8 +64,9 @@ func mangle(p string, mode uint8) string {
 	return p
 }
 
-// FuzzDenyList: a path inside a denied tree, or an exact protected folder, is never allowed.
-func FuzzDenyList(f *testing.F) {
+// FuzzClean_DenyList: a path inside a denied tree, or an exact protected folder, is never allowed.
+// CV-QA-7: was FuzzDenyList.
+func FuzzClean_DenyList(f *testing.F) {
 	for i := uint8(0); i < 6; i++ {
 		f.Add("x", i, uint8(0))
 		f.Add(`a\b\c`, i, uint8(1))
@@ -114,8 +117,9 @@ func FuzzDenyList(f *testing.F) {
 	})
 }
 
-// FuzzChromiumSignature: a folder with fewer than 2 markers never matches, whatever the names are.
-func FuzzChromiumSignature(f *testing.F) {
+// FuzzClean_ChromiumSignature: a folder with fewer than 2 markers never matches, whatever the names are.
+// CV-QA-7: was FuzzChromiumSignature.
+func FuzzClean_ChromiumSignature(f *testing.F) {
 	f.Add("Local State", "Cache", uint8(0))
 	f.Add("Preferences", "Cache\\Cache_Data", uint8(1))
 	f.Add("..", "GPUCache", uint8(2))

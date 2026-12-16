@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-func TestFolderApps(t *testing.T) {
+// CV-QA-7: was TestFolderApps.
+func TestApps_FolderApps(t *testing.T) {
 	root := t.TempDir()
 	games := filepath.Join(root, "Games")
 	for i := 0; i < 3; i++ {

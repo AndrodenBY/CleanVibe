@@ -50,7 +50,8 @@ func fakeLockFns(t *testing.T) (trunc, queue *[]string) {
 	return
 }
 
-func TestLockedFiles(t *testing.T) { // CV-CLEAN-9
+// CV-QA-7: was TestLockedFiles.
+func TestClean_LockedFiles(t *testing.T) { // CV-CLEAN-9
 	t.Run("AC1 reclaim truncates a really locked file", func(t *testing.T) {
 		p := lockedFile(t, 100)
 		st := lockedEat(t, p, clOpts{Reclaim: true})
