@@ -58,6 +58,10 @@ func mkApp(t *testing.T, dir string) {
 	os.MkdirAll(filepath.Join(dir, "empty"), 0o755)
 	os.WriteFile(filepath.Join(dir, "sub", "a.txt"), []byte("hello"), 0o644)
 	os.WriteFile(filepath.Join(dir, "sub", "deep", "b.bin"), make([]byte, 5000), 0o644)
+	// fixed file times, so two fixtures never differ by a second boundary (verify compares times)
+	ts := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+	os.Chtimes(filepath.Join(dir, "sub", "a.txt"), ts, ts)
+	os.Chtimes(filepath.Join(dir, "sub", "deep", "b.bin"), ts, ts)
 }
 
 func sameTree(t *testing.T, a, b string) {

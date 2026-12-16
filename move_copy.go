@@ -23,8 +23,9 @@ var errCancelled = errors.New("cancelled")
 // progressEvery is the delay between progress lines (a var so tests can shorten it).
 var progressEvery = time.Second
 
-// robocopyOK: exit codes 0-7 are bit flags for success, 8 and above are failures.
-func robocopyOK(code int) bool { return code >= 0 && code < 8 }
+// robocopyOK: only 0-3 are success (bit 1 copied files, bit 2 extra files).
+// Bit 4 means mismatches, bit 8 and above mean failures.
+func robocopyOK(code int) bool { return code >= 0 && code <= 3 }
 
 func elevated() bool { return windows.GetCurrentProcessToken().IsElevated() }
 
@@ -108,9 +109,12 @@ func tail(s string, n int) string {
 	return strings.Join(l, "\n")
 }
 
-// listTree maps relative path -> size (-1 for folders).
-func listTree(root string) (map[string]int64, error) {
-	m := map[string]int64{}
+// treeEntry is one listed item. Folders have size -1 and mtime 0 (folder times are not compared).
+type treeEntry struct{ size, mtime int64 }
+
+// listTree maps relative path -> size and modification time (unix seconds, files only).
+func listTree(root string) (map[string]treeEntry, error) {
+	m := map[string]treeEntry{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -121,9 +125,9 @@ func listTree(root string) (map[string]int64, error) {
 		}
 		key := strings.ToLower(rel)
 		if d.IsDir() {
-			m[key] = -1
+			m[key] = treeEntry{size: -1}
 		} else if i, e := d.Info(); e == nil {
-			m[key] = i.Size()
+			m[key] = treeEntry{i.Size(), i.ModTime().Unix()}
 		}
 		return nil
 	})
@@ -131,13 +135,15 @@ func listTree(root string) (map[string]int64, error) {
 }
 
 // diffTrees returns up to 5 differences between two listings.
-func diffTrees(a, b map[string]int64) []string {
+func diffTrees(a, b map[string]treeEntry) []string {
 	var d []string
 	for k, v := range a {
 		if w, ok := b[k]; !ok {
 			d = append(d, "missing in copy: "+k)
-		} else if v != w {
-			d = append(d, fmt.Sprintf("size differs: %s (%d vs %d)", k, v, w))
+		} else if v.size != w.size {
+			d = append(d, fmt.Sprintf("size differs: %s (%d vs %d)", k, v.size, w.size))
+		} else if v.mtime != w.mtime {
+			d = append(d, fmt.Sprintf("time differs: %s (%d vs %d)", k, v.mtime, w.mtime))
 		}
 	}
 	for k := range b {
@@ -152,7 +158,7 @@ func diffTrees(a, b map[string]int64) []string {
 	return d
 }
 
-// verifyCopy compares the file lists and sizes of src and dst.
+// verifyCopy compares the file lists, sizes and file times of src and dst.
 func verifyCopy(src, dst string) error {
 	a, err := listTree(src)
 	if err != nil {

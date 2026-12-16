@@ -33,14 +33,14 @@ If the rename fails (a file is in use), the move is marked `rolledback`. If the 
 |---|---|---|
 | 1 | Check free space: size of the source plus 5 percent must fit on the target drive. | `copying` |
 | 2 | Copy with `robocopy /E /COPYALL /DCOPY:DAT /R:1 /W:1 /XJ /NP /NFL /NDL`. Without admin rights `/COPY:DATS` is used and a note is printed. A progress line prints about every few seconds. Ctrl+C cancels. | `copying` |
-| 2b | Verify: the sorted list of relative paths and file sizes of source and target must be equal. A source that contains a link is refused before the copy, because `/XJ` would skip it. On a mismatch the partial target is removed. | `copied` |
+| 2b | Verify: the relative paths, file sizes and file modification times (second resolution, folder times ignored) of source and target must be equal. A source that contains a link is refused before the copy, because `/XJ` would skip it. On a mismatch the partial target is removed. | `copied` |
 | 3 | Rename the source to `<appdir>.cleanvibe-old`. This fails if any file inside is in use. Ctrl+C is ignored from here. | `renamed` |
 | 3b | Create a junction at the old path that points to the target. | `linked` |
 | 4 | Update the registry: for each uninstall entry whose `InstallLocation` is the old path, write the new path. The old value is saved in the journal. Then delete the `.cleanvibe-old` backup. | `done` |
 
 The backup of the original data stays until the last step. A failure before step 4 leaves the original folder in place or restores it.
 
-Robocopy exit codes 0 to 7 count as success. 8 or higher is a failure.
+Robocopy exit codes 0 to 3 count as success (nothing copied, files copied, extra files). Code 4 (mismatches) and 8 or higher are a failure.
 
 ## The journal
 
