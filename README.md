@@ -13,6 +13,7 @@ It does five jobs:
 | `rules` | List the cleaning rules and check a rules file | No |
 | `move` | Move an app folder to another drive and leave a junction | Yes |
 | `undo` | Undo a move, or repair a move that stopped half way | Yes |
+| `doctor` | Check finished moves against the disk; `--purge-old --yes` removes leftover backups | Only `--purge-old --yes` |
 
 ## Safety model
 
@@ -224,6 +225,14 @@ done        C:\Program Files\MyApp -> D:\Apps\MyApp
 ```
 
 States are `copying`, `copied`, `renamed`, `linked`, `done`, `undone` and `rolledback`. Only `done` moves can be undone.
+
+### doctor
+
+```text
+cleanvibe doctor [--purge-old [--yes]]
+```
+
+Reports, for each finished move and corral, `OK` or a finding (`TARGET_OFFLINE`, `DANGLING_JUNCTION`, `CLOBBERED_BY_UPDATER`, `JUNCTION_ELSEWHERE`, `LEFTOVER_OLD`, `UNFINISHED`, `CORRAL_ITEMS`). Exit code 1 on any finding. Reads only. `--purge-old --yes` removes leftover `.cleanvibe-old` folders of `done` moves. See `docs/move.md`.
 
 ## Rules file
 

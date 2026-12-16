@@ -102,3 +102,23 @@ If a step fails after the junction was removed, CleanVibe creates the junction a
 `move`, `undo`, the crash recovery, `clean --yes` and `orphans --clean --yes` take an exclusive `LockFileEx` lock on `cleanvibe.lock`, in the same folder as the journal. A second run stops at once with "another cleanvibe move or undo is running" and exit code 1. It does not read or write the journal. Windows frees the lock when the process ends, so a killed run never leaves it stuck. The next run gets the lock and recovers the record. The PID check in recovery stays as a second guard. `apps`, `scan`, `rules` and all dry runs (`clean` and `orphans` without `--yes`) take no lock and never start a recovery.
 
 A long move therefore makes `clean --yes` and `orphans --clean --yes` fail fast with the same message and exit code 1. They delete nothing in that case. Run them again after the move ends. A second `clean --yes` in another window fails the same way.
+
+## Doctor
+
+`cleanvibe doctor [--purge-old [--yes]]` checks every `done` move in `moves.json` against the disk, and every `done` corral in `corrals.json` (same folder). It reads only and takes no lock. It prints one line per record and exits 0 when all is OK, 1 otherwise.
+
+| Finding | Meaning |
+|---|---|
+| `OK` | Junction points to the target and the target exists. |
+| `TARGET_OFFLINE` | The drive of the target is not present (for example an unplugged disk). Checked first, so it is never reported as dangling. |
+| `DANGLING_JUNCTION` | The target folder is gone and its drive is online. |
+| `CLOBBERED_BY_UPDATER` | An updater replaced the junction with a real folder and the target copy still exists. Both sizes print. `undo` refuses to overwrite the newer folder. Keep one and remove the other by hand. |
+| `JUNCTION_ELSEWHERE` | The source is a junction to another place. |
+| `SOURCE_MISSING` | Nothing at the source path. |
+| `LEFTOVER_OLD` | A `.cleanvibe-old` backup of a `done` move is still on disk. |
+| `UNFINISHED` | A record is not final. Run `cleanvibe undo`. |
+| `CORRAL_ITEMS` | Items of a `done` corral are missing at the new path (or moved back). The item list prints. Nothing is changed. |
+
+A damaged `moves.json` or `corrals.json` stops doctor with a message and exit 1. It does not use the `.bak` and changes nothing.
+
+`--purge-old` lists leftover `.cleanvibe-old` folders. Without `--yes` it only prints "would remove". With `--yes` it takes the lock and removes them, but only for records in state `done`. A backup of an unfinished record is kept. `clean --reclaim` is unchanged.
