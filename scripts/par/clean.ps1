@@ -4,6 +4,9 @@
 # Default is a dry run: it prints a table and changes nothing.
 # -Apply removes only rows marked REMOVE (git worktree remove, never --force; git branch -d, never -D),
 # runs git worktree prune, and deletes the branch of a pruned (hand-deleted) folder only if it is merged.
+# CV-PAR-7: each row shows the branch kind and ticket from Get-BranchInfo ('unknown name' when Known is false).
+# A tmp branch that is merged or has no commits of its own, with a clean tree, is a REMOVE candidate without a ledger entry.
+# The tmp rule never applies to a branch with an unknown name. Every other gate is unchanged.
 # Never pushes. Never touches remote branches, tags or stashes. Works in Windows PowerShell 5.1 and 7.
 param(
     [switch]$Apply,
@@ -89,7 +92,9 @@ function Get-CleanRows {
     $rows = @()
     foreach ($e in ($entries | Select-Object -Skip 1)) {
         $np = Get-NormPath $e.Path
-        $row = [pscustomobject]@{ Decision = ''; Branch = $(if ($e.Branch) { $e.Branch } else { '(detached)' }); Path = $e.Path; Reason = ''; Action = 'KEEP'; BranchName = $e.Branch }
+        $row = [pscustomobject]@{ Decision = ''; Branch = $(if ($e.Branch) { $e.Branch } else { '(detached)' }); Path = $e.Path; Reason = ''; Action = 'KEEP'; BranchName = $e.Branch; Kind = '' }
+        $bi = Get-BranchInfo $e.Branch
+        $row.Kind = if (-not $bi.Known) { 'unknown name' } elseif ($bi.Key) { "$($bi.Kind) $($bi.Key)" } else { $bi.Kind }
         $set = { param($d, $reason, $act) $row.Decision = $d; $row.Reason = $reason; $row.Action = $act }
         $exists = Test-Path -LiteralPath $e.Path
         $merged = if ($e.Branch) { Get-MergedState $mainPath $e.Branch $Main } else { 'unknown' }
@@ -113,6 +118,7 @@ function Get-CleanRows {
             $st = Invoke-Git $e.Path @('status', '--porcelain', '--untracked-files=all')
             if ($st.Code -ne 0) { & $set 'KEEP, unknown' 'cannot read tree state' 'KEEP' }
             elseif (@($st.Out | Where-Object { $_ }).Count -gt 0) { & $set 'KEEP, dirty' 'uncommitted or untracked files' 'KEEP' }
+            elseif ($bi.Known -and $bi.Kind -eq 'tmp') { & $set 'REMOVE' 'tmp branch, merged or no commits of its own, clean' 'REMOVE' }
             else { & $set 'REMOVE' 'merged, clean' 'REMOVE' }
         }
         $rows += $row
@@ -168,7 +174,7 @@ function Invoke-Clean {
 
 function Show-Rows($rows) {
     if (-not $rows -or @($rows).Count -eq 0) { Write-Host 'No linked worktrees.'; return }
-    ($rows | Format-Table Decision, Branch, Path, Reason -AutoSize | Out-String -Width 400).TrimEnd() | Write-Host
+    ($rows | Format-Table Decision, Branch, Kind, Path, Reason -AutoSize | Out-String -Width 400).TrimEnd() | Write-Host
 }
 
 function Invoke-SelfTest {
@@ -235,6 +241,34 @@ function Invoke-SelfTest {
         Check 'AC6 current worktree and branch intact' ((Test-Path -LiteralPath $cur) -and ($branches -contains 'b-current'))
         Check 'locked worktree intact' ((Test-Path -LiteralPath (& $wt 'locked')) -and ($branches -contains 'b-locked'))
         Check 'main branch intact' ($branches -contains 'main')
+
+        # CV-PAR-7: names from Get-BranchInfo. Known=$false is listed as 'unknown name'. The tmp rule needs Known and kind tmp.
+        foreach ($n in 'tmp-empty-aaaaaa', 'tmp-merged-bbbbbb', 'tmp-unmerged-cccccc', 'tmp-dirty-dddddd', 't-cv-par-9-eeeeee', 'tmp-x', 'keen-taussig-ffffff') {
+            & $g $m @('worktree', 'add', '-q', '-b', "claude/$n", (Join-Path $tmp "wt7-$n"), 'main')
+        }
+        $w7 = { param($n) Join-Path $tmp "wt7-$n" }
+        foreach ($n in 'tmp-merged-bbbbbb', 'tmp-unmerged-cccccc', 'tmp-x') {
+            Set-Content (Join-Path (& $w7 $n) "$n.txt") 'x'
+            & $g (& $w7 $n) @('add', "$n.txt"); & $g (& $w7 $n) @('commit', '-q', '-m', 'work')
+        }
+        & $g $m @('merge', '-q', '--no-edit', 'claude/tmp-merged-bbbbbb')
+        Set-Content (Join-Path (& $w7 'tmp-dirty-dddddd') 'untracked.txt') 'x'
+        $r = Invoke-Clean -Dir $m -Main 'main' -DoApply $false -ProtectPaths @($m)
+        $rE = & $row $r.Rows 'claude/tmp-empty-aaaaaa'; $rM = & $row $r.Rows 'claude/tmp-merged-bbbbbb'
+        Check 'PAR-7 empty tmp branch is REMOVE by the tmp rule' ($rE.Action -eq 'REMOVE' -and $rE.Reason -like 'tmp branch*')
+        Check 'PAR-7 merged tmp branch is REMOVE by the tmp rule' ($rM.Action -eq 'REMOVE' -and $rM.Reason -like 'tmp branch*')
+        Check 'PAR-7 tmp branch with unmerged commits is KEEP, unmerged' ((& $row $r.Rows 'claude/tmp-unmerged-cccccc').Decision -eq 'KEEP, unmerged')
+        Check 'PAR-7 dirty tmp branch is KEEP, dirty' ((& $row $r.Rows 'claude/tmp-dirty-dddddd').Decision -eq 'KEEP, dirty')
+        Check 'PAR-7 kind and ticket shown' ((& $row $r.Rows 'claude/t-cv-par-9-eeeeee').Kind -eq 't CV-PAR-9')
+        Check 'PAR-7 tmp without a suffix is unknown name' ((& $row $r.Rows 'claude/tmp-x').Kind -eq 'unknown name')
+        $unk = @($r.Rows | Where-Object { $_.Kind -eq 'unknown name' })
+        Check 'PAR-7 unknown names are listed' ($unk.Count -ge 3)
+        Check 'PAR-7 the tmp rule never applies to an unknown name' (@($unk | Where-Object { $_.Reason -like 'tmp branch*' }).Count -eq 0)
+        Check 'PAR-7 unknown name with unmerged commits is KEEP' ((& $row $r.Rows 'b-unmerged').Action -eq 'KEEP')
+        $r = Invoke-Clean -Dir $m -Main 'main' -DoApply $true -ProtectPaths @($m)
+        $branches = @(& $g $m @('branch', '--format=%(refname:short)'))
+        Check 'PAR-7 -Apply removed the merged and the empty tmp branch' (($branches -notcontains 'claude/tmp-empty-aaaaaa') -and ($branches -notcontains 'claude/tmp-merged-bbbbbb') -and -not (Test-Path -LiteralPath (& $w7 'tmp-empty-aaaaaa')))
+        Check 'PAR-7 -Apply kept the unmerged, dirty and unknown-name tmp branches' (($branches -contains 'claude/tmp-unmerged-cccccc') -and ($branches -contains 'claude/tmp-dirty-dddddd') -and ($branches -contains 'claude/tmp-x') -and (Test-Path -LiteralPath (& $w7 'tmp-unmerged-cccccc')))
 
         # damaged ledger: dry run shows the table, -Apply refuses and removes nothing
         & $g $m @('worktree', 'add', '-q', '-b', 'b-late', (Join-Path $tmp 'wt-late'), 'main')

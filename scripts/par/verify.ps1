@@ -19,12 +19,49 @@ param(
     [string]$LedgerPath,
     [string]$GoCommand = 'go',
     [string]$GofmtCommand = 'gofmt',
-    [switch]$ScopeOnly
+    [switch]$ScopeOnly,
+    [switch]$SelfTest
 )
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 function Stop-Par([string]$msg) { Write-Host $msg; exit 2 }
+
+# CV-PAR-7: the branch name as kind and ticket (Get-BranchInfo), or 'unknown name'.
+function Get-BranchLabel([string]$Name) {
+    $bi = Get-BranchInfo $Name
+    if (-not $bi.Known) { return 'unknown name' }
+    if ($bi.Key) { return "kind $($bi.Kind), ticket $($bi.Key)" }
+    "kind $($bi.Kind)"
+}
+
+if ($SelfTest) {
+    $fails = 0
+    function Check($name, $ok) { if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name"; $script:fails++ } }
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('par-check-selftest-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    try {
+        $tmp = (Get-Item -LiteralPath $tmp).FullName
+        $g = { & git -C $tmp @args *> $null; if ($LASTEXITCODE) { throw "git $args failed" } }
+        & $g init -q -b main
+        foreach ($kv in @(@('user.name', 'selftest'), @('user.email', 'selftest@example.invalid'), @('commit.gpgsign', 'false'))) { & $g config $kv[0] $kv[1] }
+        New-Item -ItemType Directory -Path (Join-Path $tmp 'tickets') | Out-Null
+        Set-Content (Join-Path $tmp 'tickets/CV-T-1.md') "| **Component** | shared |`n| **Files** | a.txt |"
+        Set-Content (Join-Path $tmp 'a.txt') 'one'
+        & $g add -A; & $g commit -q -m init
+        $names = 'claude/t-cv-t-1-aaaaaa', 'claude/tmp-x-bbbbbb', 'claude/keen-taussig-cccccc'
+        foreach ($n in $names) { & $g branch $n main }
+        $before = (& git -C $tmp branch --format='%(refname:short)') -join ','
+        $psExe = (Get-Process -Id $PID).Path
+        $run = { param($b) ((& $psExe -NoProfile -File $PSCommandPath CV-T-1 -ScopeOnly -Branch $b -RepoPath $tmp -LedgerPath (Join-Path $tmp 'none.json') 2>&1) | Out-String) }
+        Check 'known ticket branch shows kind and ticket' ((& $run $names[0]) -match 'branch name: kind t, ticket CV-T-1')
+        Check 'known tmp branch shows kind' ((& $run $names[1]) -match 'branch name: kind tmp\r?\n')
+        Check 'unknown name is reported, not an error' ((& $run $names[2]) -match 'branch name: unknown name')
+        Check 'check changed no branch' (((& git -C $tmp branch --format='%(refname:short)') -join ',') -eq $before)
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($fails) { Write-Host "SELF-TEST FAILED: $fails"; exit 1 }
+    Write-Host 'SELF-TEST PASSED'; exit 0
+}
 
 if (-not $Ticket -or $Ticket -notmatch '^CV-[A-Z]+-[A-Za-z]?\d+$') { Stop-Par 'Usage: par.ps1 check <CV-KEY-n> [-Base main] [-Branch <name>] [-ScopeOnly]' }
 if (-not $RepoPath) { $RepoPath = (Get-Location).Path }
@@ -56,6 +93,7 @@ $findings = New-Object System.Collections.ArrayList
 function Add-Finding([string]$msg) { [void]$findings.Add($msg); Write-Host "  FINDING $msg" }
 
 Write-Host "== check $Ticket on branch '$Branch' (base '$Base')"
+Write-Host "-- branch name: $(Get-BranchLabel $Branch)"
 
 # scope
 $commits = @(Invoke-Git rev-list --reverse "$Base..$Branch")
