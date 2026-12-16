@@ -17,6 +17,7 @@ import (
 // appInfo is one app shown by `apps`. Source: registry | uninstaller | icon | msi | folder | steam.
 type appInfo struct {
 	Name, Publisher, Dir, Source string
+	InstallDate                  string // raw registry InstallDate (YYYYMMDD), may be empty or malformed
 	Size                         int64
 	Exes                         []string // exe base names, filled lazily for the owner map
 	Related                      []related
@@ -24,8 +25,8 @@ type appInfo struct {
 
 // rawEntry is one uninstall key, read only.
 type rawEntry struct {
-	Key, Name, Publisher, InstallLocation, UninstallString, DisplayIcon, Parent, ReleaseType string
-	System, MSI                                                                              bool
+	Key, Name, Publisher, InstallLocation, UninstallString, DisplayIcon, Parent, ReleaseType, InstallDate string
+	System, MSI                                                                                           bool
 }
 
 // scope says where an app may live.
@@ -176,7 +177,7 @@ func readEntries() (out []rawEntry) {
 			out = append(out, rawEntry{
 				Key: s, Name: str("DisplayName"), Publisher: str("Publisher"),
 				InstallLocation: str("InstallLocation"), UninstallString: str("UninstallString"),
-				DisplayIcon: str("DisplayIcon"), Parent: str("ParentKeyName"), ReleaseType: str("ReleaseType"),
+				DisplayIcon: str("DisplayIcon"), Parent: str("ParentKeyName"), ReleaseType: str("ReleaseType"), InstallDate: str("InstallDate"),
 				System: num("SystemComponent") == 1, MSI: num("WindowsInstaller") == 1,
 			})
 			k.Close() // ignored: closing a read-only registry key
@@ -252,7 +253,7 @@ func registryApps(sc scope) (res []appInfo) {
 			continue
 		}
 		seen[strings.ToLower(d)] = true
-		res = append(res, appInfo{Name: e.Name, Publisher: e.Publisher, Dir: d, Source: s})
+		res = append(res, appInfo{Name: e.Name, Publisher: e.Publisher, Dir: d, Source: s, InstallDate: e.InstallDate})
 	}
 	return
 }
