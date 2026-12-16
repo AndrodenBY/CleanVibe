@@ -14,7 +14,7 @@ func TestE2ECrashRecovery(t *testing.T) {
 		name string
 		env  []string // extra env besides CLEANVIBE_CRASH_AT
 	}{}
-	for _, s := range []string{"before-copied", "after-copied", "before-renamed", "after-renamed",
+	for _, s := range []string{"probe-renamed", "before-copied", "after-copied", "before-renamed", "after-renamed",
 		"before-linked", "after-linked", "before-done", "after-done"} {
 		steps = append(steps, struct {
 			name string
