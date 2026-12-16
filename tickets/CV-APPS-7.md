@@ -7,7 +7,7 @@
 | **Priority** | Low |
 | **Component** | apps |
 | **Labels** | cli, ux |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
 | **Depends on** | CV-MOVE-13 |
 | **Files** | `apps.go`, new `apps_moveable.go`, tests, `docs/` |
@@ -35,6 +35,6 @@ Call the blocker checks of CV-MOVE-13 (read only) for each app folder. With `--d
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: new `apps_moveable.go` (`moveStatus(dir, svcs)`: `movable`, `blocked: <reasons>` or `unknown (<error>)` when the folder cannot be read). `apps --details` prints a `move:` line under each app. It reuses `blockersOf` and `listFilesFn` of CV-MOVE-13 (read only). Services are read once per run, and only with `--details`, so plain `apps` stays as fast as before. README updated.
+- How it was verified: `apps_moveable_test.go` with fake file and service lists: blocker reason shown (AC1), ordinary folder movable (AC2), missing folder gives unknown and `apps` finishes (AC3), manual service is no blocker, plain `apps` runs no checks. `go vet` (both tags), `gofmt -l`, `go test -short ./...` and full `go test -count=1 -timeout 40m ./...` all pass (the default 10m timeout is too short when the machine is busy).
+- Known limits: moveability is checked per folder only; a subfolder that cannot be read is skipped by the walk (same as `move`), so only an unreadable top folder gives `unknown`.

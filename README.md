@@ -123,10 +123,11 @@ Lists installed apps that live on C:. Sources: the registry uninstall keys, fold
     6.9 GB  PostgreSQL 18                             registry     service   C:\Program Files\PostgreSQL\18
 ```
 
-`--details` adds services, shortcuts and App Paths entries under each app:
+`--details` adds a `move:` line under each app: `movable`, `blocked: <reason>`, or `unknown` when the folder cannot be read. It uses the same read-only checks as `move` and starts no move. It also adds services, shortcuts and App Paths entries:
 
 ```text
     7.7 MB  AutoHotkey                                registry               C:\Program Files\AutoHotkey
+            move: movable
             shortcut: AutoHotkey Dash -> C:\Program Files\AutoHotkey\UX\AutoHotkeyUX.exe
 ```
 

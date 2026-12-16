@@ -115,9 +115,14 @@ func appsCmd(args []string, w io.Writer) error {
 			list[i].Size = dirSize(list[i].Dir)
 		}
 	}
+	var svcs []svcEntry
+	if details {
+		svcs = listServicesFn() // read once: the registry scan is the slow part
+	}
 	for _, a := range list {
 		fmt.Fprintf(w, "%10s  %-40.40s  %-11s  %-8s  %s\n", human(a.Size), a.Name, a.Source, a.warnings(), a.Dir)
 		if details {
+			fmt.Fprintf(w, "            move: %s\n", moveStatus(a.Dir, svcs))
 			for _, r := range a.Related {
 				fmt.Fprintf(w, "            %s: %s\n", r.Kind, r.Value)
 			}
