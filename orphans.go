@@ -288,7 +288,7 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 	return
 }
 
-const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata]]  (report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin, but skips class userdata unless --include-userdata)"
+const orphansUsage = "usage: cleanvibe orphans [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]  (report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin, but skips class userdata unless --include-userdata)"
 
 func parseOrphanArgs(args []string) (min int, snap string, err error) {
 	min = lvWeak
@@ -325,13 +325,27 @@ func orphans() error {
 }
 
 func orphansCmd(args []string, w io.Writer, local, roaming string) error {
-	clean, yes, userdata, args, err := splitCleanFlags(args)
+	allowOffline := false
+	var kept []string
+	for _, a := range args {
+		if a == "--allow-offline-roots" {
+			allowOffline = true
+		} else {
+			kept = append(kept, a)
+		}
+	}
+	clean, yes, userdata, args, err := splitCleanFlags(kept)
 	if err != nil {
 		return err
 	}
 	min, snap, err := parseOrphanArgs(args)
 	if err != nil {
 		return err
+	}
+	if clean && yes && !allowOffline {
+		if off := offlineRoots(); len(off) > 0 {
+			return fmt.Errorf("nothing was recycled: root %s from %s is on an offline volume, so its apps cannot own AppData folders. Reconnect the drive or edit the file, or add --allow-offline-roots", strings.Join(off, ", "), rootsFile())
+		}
 	}
 	unlock, err := lockIf(clean && yes)
 	if err != nil {
@@ -354,7 +368,7 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 		min = lvGood // ponytail: clean acts on good or higher only; lower levels are never listed for deletion
 	}
 	// Off-drive apps (not shown by `apps`) still own their AppData folders.
-	extra := offDriveAppsFn()
+	extra := append(offDriveAppsFn(), extraAppsFn()...)
 	for i := range extra {
 		extra[i].Exes = exeNames(extra[i].Dir)
 	}

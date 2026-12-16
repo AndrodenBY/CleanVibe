@@ -77,7 +77,7 @@ func installedApps() []appInfo {
 	return list
 }
 
-const appsUsage = "usage: cleanvibe apps [--details] [--snapshot <file>] | apps --recent [N] [--days D]"
+const appsUsage = "usage: cleanvibe apps [--details] [--drives] [--snapshot <file>] | apps --recent [N] [--days D]"
 
 func parseAppsArgs(args []string) (details bool, snap string, err error) {
 	for i := 0; i < len(args); i++ {
@@ -103,11 +103,31 @@ func appsCmd(args []string, w io.Writer) error {
 	if len(args) > 0 && args[0] == "--recent" {
 		return recentCmd(args[1:], w, time.Now())
 	}
-	details, snap, err := parseAppsArgs(args)
+	drives := false
+	var rest []string
+	for _, a := range args {
+		if a == "--drives" {
+			drives = true
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	details, snap, err := parseAppsArgs(rest)
 	if err != nil {
 		return err
 	}
 	list := installedAppsFn()
+	if drives { // other fixed drives and the roots file
+		var known []string
+		for _, a := range list {
+			known = append(known, a.Dir)
+		}
+		for _, a := range rootApps(w) {
+			if !isKnown(a.Dir, known) {
+				list = append(list, a)
+			}
+		}
+	}
 	recs := collectRelatedFn()
 	attachRelated(list, recs)
 	for i := range list {

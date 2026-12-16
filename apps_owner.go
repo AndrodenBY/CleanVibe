@@ -174,7 +174,7 @@ func ownerOf(path string) (app string, ok bool) {
 	return sharedOwnerIndex().ownerOf(path, appDataRoots())
 }
 
-var ownerListFn = func() []appInfo { return append(installedApps(), offDriveAppsFn()...) }
+var ownerListFn = func() []appInfo { return append(append(installedApps(), offDriveAppsFn()...), extraAppsFn()...) }
 
 // all returns real names first, then first-word aliases, so a real name beats an alias.
 func (ix *ownerIndex) all() []ownerKey {

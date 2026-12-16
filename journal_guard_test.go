@@ -28,6 +28,8 @@ func runGuardedJournal(m *testing.M) int {
 	defer os.RemoveAll(dir)
 	jp := filepath.Join(dir, "moves.json")
 	journalPath = func() string { return jp }
+	rootsFile = func() string { return filepath.Join(dir, "roots.txt") } // never the real roots file
+	extraAppsFn = func() []appInfo { return nil }                        // no scan of the real drives
 	code := m.Run()
 	journalPath = defaultJournalPath
 	if c1, t1 := snap(); t0 != -1 && (c0 != c1 || t0 != t1) {
