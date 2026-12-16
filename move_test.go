@@ -25,7 +25,8 @@ import (
 func isolate(t *testing.T) (uninstallPath string) {
 	t.Helper()
 	jp := filepath.Join(t.TempDir(), "moves.json")
-	oU := updateRegistry
+	oU, oK := updateRegistry, keepBackup
+	keepBackup = false
 	updateRegistry = true // legacy tests cover the opt-in rewrite; CV-MOVE-9 tests set false
 	oJ, oR, oS, oM, oRm, oD, oV, oH, oF := journalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, freeBytes
 	journalPath = func() string { return jp }
@@ -36,7 +37,7 @@ func isolate(t *testing.T) (uninstallPath string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		updateRegistry = oU
+		updateRegistry, keepBackup = oU, oK
 		journalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, freeBytes = oJ, oR, oS, oM, oRm, oD, oV, oH, oF
 		registry.DeleteKey(registry.CURRENT_USER, uninstallPath+`\App`)
 		registry.DeleteKey(registry.CURRENT_USER, uninstallPath)

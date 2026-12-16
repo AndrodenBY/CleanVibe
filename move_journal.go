@@ -31,15 +31,16 @@ type regChange struct {
 }
 
 type record struct {
-	ID    string      `json:"id"`
-	Src   string      `json:"src"`
-	Dst   string      `json:"dst"`
-	Old   string      `json:"old,omitempty"` // backup folder (cross-volume only)
-	Same  bool        `json:"same,omitempty"`
-	State string      `json:"state"`
-	PID   int         `json:"pid"`
-	Time  string      `json:"time"`
-	Reg   []regChange `json:"reg,omitempty"`
+	ID         string      `json:"id"`
+	Src        string      `json:"src"`
+	Dst        string      `json:"dst"`
+	Old        string      `json:"old,omitempty"` // backup folder (cross-volume only)
+	Same       bool        `json:"same,omitempty"`
+	KeepBackup bool        `json:"keepBackup,omitempty"` // move --keep-backup: Old stays after done
+	State      string      `json:"state"`
+	PID        int         `json:"pid"`
+	Time       string      `json:"time"`
+	Reg        []regChange `json:"reg,omitempty"`
 }
 
 func (r *record) final() bool {
