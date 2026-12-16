@@ -16,11 +16,11 @@
 
 **As a** user whose `cleanvibe move` preflight fails the `CV-MOVE-18` directory rename probe even though the app window is closed
 **I want** CleanVibe to tell me which background process or Explorer shell extension holds an open handle inside the folder
-**So that** I know what to close (for example `explorer.exe`, a tray helper, or a service) without guessing.
+**Need to** `rm-pid-attribution`
 
 ## Summary
 
-Keep `CV-MOVE-18`'s rename probe as the authoritative preflight gate and keep happy-path preflight fast by never calling `rstrtmgr.dll` when the probe succeeds. Only when the rename probe fails (and image-path process scan found nothing), query Windows Restart Manager (`RmStartSession`, `RmRegisterResources`, `RmGetList` in `rstrtmgr.dll`) against `.exe`, `.dll`, `.ocx`, and `.cpl` files inside the source folder (capped at 512 binaries, top-level and `bin\` first). Append any discovered `[PID] AppName (ServiceShortName)` holders to the lock failure error. If Restart Manager returns zero holders (for example, a `cmd.exe` working-directory handle, which Restart Manager does not track), still fail preflight with the rename-probe lock error.
+The user then knows what to close (for example `explorer.exe`, a tray helper, or a service) without guessing. Keep `CV-MOVE-18`'s rename probe as the authoritative preflight gate and keep happy-path preflight fast by never calling `rstrtmgr.dll` when the probe succeeds. Only when the rename probe fails (and image-path process scan found nothing), query Windows Restart Manager (`RmStartSession`, `RmRegisterResources`, `RmGetList` in `rstrtmgr.dll`) against `.exe`, `.dll`, `.ocx`, and `.cpl` files inside the source folder (capped at 512 binaries, top-level and `bin\` first). Append any discovered `[PID] AppName (ServiceShortName)` holders to the lock failure error. If Restart Manager returns zero holders (for example, a `cmd.exe` working-directory handle, which Restart Manager does not track), still fail preflight with the rename-probe lock error.
 
 ## Acceptance criteria
 

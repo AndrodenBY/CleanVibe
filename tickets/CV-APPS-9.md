@@ -28,6 +28,7 @@ Follows the recommendation of CV-ORPH-4. Replace `scope.Drive` (one drive) with 
 - [ ] **AC2** Given a removable or network drive, then it is skipped.
 - [ ] **AC3** (failure case) Given a root path that does not exist or cannot be read, then one warning prints and the rest works.
 - [ ] **AC4** (negative) Given no roots file, then behaviour is as today plus fixed drives' standard folders only.
+- [ ] **AC5** (offline-root guard) Given a root in `%APPDATA%\CleanVibe\roots.txt` that is on an offline volume, then `orphans --clean --yes` aborts with a message unless the user overrides it.
 - [ ] **AC-T** Tests with temp folders and a fake drive list.
 
 ## Decision notes (user approved)

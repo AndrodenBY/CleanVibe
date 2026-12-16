@@ -16,11 +16,11 @@
 
 **As a** user running `cleanvibe orphans --clean --yes` after uninstalling games or desktop utilities
 **I want** Unreal, Unity, and local database/wallet folders classified as `userdata`
-**So that** local save games and user vaults are held back by default unless I explicitly pass `--include-userdata`.
+**Need to** `userdata-save-markers`
 
 ## Summary
 
-Keep the `CV-ORPH-5` branch vocabulary (`cache`, `config`, `userdata` and flag `--include-userdata`). Broaden the `userdata` classifier (bounded depth scan, max depth 3, no link traversal) so an orphan candidate is upgraded to `userdata` whenever any of the following markers match:
+Local save games and user vaults are held back by default unless the user passes `--include-userdata`. Keep the `CV-ORPH-5` branch vocabulary (`cache`, `config`, `userdata` and flag `--include-userdata`). Broaden the `userdata` classifier (bounded depth scan, max depth 3, no link traversal) so an orphan candidate is upgraded to `userdata` whenever any of the following markers match:
 - Unreal / common game save subtrees: `SaveGames`, `Saves`, `Save`, `Saved\SaveGames`, `Profiles` (when containing save/profile files), or files ending in `.sav`, `.save`, `.rpgsave`, `.ess`, `.skse`.
 - `%USERPROFILE%\AppData\LocalLow\<Vendor>\<App>` folders (Unity's default save/player-prefs location on Windows), unless the folder contains *only* `Logs`, `Crashes`, or `Unity\Caches`.
 - Irreplaceable local user vaults/databases outside `Cache`/`Logs` directories: `wallet.dat`, `*.kdbx`, or non-cache `*.sqlite` / `*.db` files larger than 64 KB not named `cookies.sqlite` / `cache.db` / `sentry.db`.
@@ -36,6 +36,8 @@ Keep the `CV-ORPH-5` branch vocabulary (`cache`, `config`, `userdata` and flag `
 ## Decision notes (user approved)
 
 Q8 approved: branch vocabulary wins (`cache` / `config` / `userdata` and `--include-userdata`). Doc names (`--include-saves` and upper-case enums) are dropped.
+
+Accepted trade-off: plain Local folders with no settings file or cache pattern need `--include-userdata`. The `.ess` and `.skse` markers are narrow guesses: verify them before coding.
 
 ## Out of scope
 

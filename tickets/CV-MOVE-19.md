@@ -9,18 +9,18 @@
 | **Labels** | move, preflight, ntfs, safety |
 | **Status** | To Do |
 | **Source** | `docs/audit-plan.md` (section 8) and `doc-recheck.md` (section 7, Q1 & Q3: NTFS-only target check; Program Files rule dropped) |
-| **Depends on** | CV-MOVE-11 |
-| **Files** | `move_space.go` (or `move.go`), tests, `docs/move.md` |
+| **Depends on** | CV-MOVE-10 |
+| **Files** | `move_space.go` (or `move.go`; the volume helper `volumeOf` is in `move_path.go`), tests, `docs/move.md` |
 
 ## Problem
 
 **As a** user moving an installed app to a secondary or external drive
 **I want** preflight to verify that the destination volume is formatted as NTFS before copying any files
-**So that** moves do not fail or silently drop DACLs, timestamps, and junction rollback guarantees on `exFAT` or `FAT32` drives.
+**Need to** `ntfs-target-check`
 
 ## Summary
 
-`robocopy /COPY:DATS` (and `/COPYALL` as admin) requires the destination filesystem to support NTFS security descriptors, and future reverse/junction operations require reparse point support. Query the target volume root with `windows.GetVolumeInformation` during move preflight (via an injectable hook for unit tests). Refuse the move before any copy or folder creation whenever the filesystem name is not `NTFS` (case-insensitive). Do not add any artificial non-admin `Program Files` refusal; Windows ACLs already enforce write access naturally.
+Moves must not fail or silently drop DACLs, timestamps and junction rollback guarantees on `exFAT` or `FAT32` drives. `robocopy /COPY:DATS` (and `/COPYALL` as admin) requires the destination filesystem to support NTFS security descriptors, and future reverse/junction operations require reparse point support. Query the target volume root with `windows.GetVolumeInformation` during move preflight (via an injectable hook for unit tests). Refuse the move before any copy or folder creation whenever the filesystem name is not `NTFS` (case-insensitive). Do not add any artificial non-admin `Program Files` refusal; Windows ACLs already enforce write access naturally.
 
 ## Acceptance criteria
 

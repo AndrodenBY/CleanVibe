@@ -16,11 +16,11 @@
 
 **As a** developer who installs CLI tools via `scoop`, `cargo install`, `uv`, `nvm`, `fnm`, or portable zips on `%PATH%`
 **I want** `ownerOf` to recognize executables reachable on `%PATH%` and their ecosystem data folders
-**So that** `cleanvibe orphans` never misclassifies active `%APPDATA%` or `%LOCALAPPDATA%` folders (such as `uv`, `npm`, `pnpm`, `go-build`, `rustup`, or `scoop`) as uninstalled leftovers.
+**Need to** `path-owner-discovery`
 
 ## Summary
 
-Portable CLI tools rarely write Windows Uninstall registry keys. Extend owner discovery to split `%PATH%` (`filepath.SplitList(os.Getenv("PATH"))`), skip missing/offline directories and Windows system dirs (`%WINDIR%\System32`, `%WINDIR%`, `PowerShell` inbox paths), and collect `.exe` / `.cmd` / `.bat` stems plus parent folder names (for example `...\scoop\shims\...` -> `scoop`, `...\.cargo\bin\cargo.exe` -> `cargo` / `rustup`, `uv.exe` -> `uv`, `node.exe` -> `npm` / `node-gyp`, `go.exe` -> `go` / `go-build`, `pnpm.exe` -> `pnpm`). Feed these known CLI owners into `ownerOf` so `orphans` treats their cache/config directories as owned by active tools.
+So `cleanvibe orphans` never misclassifies active `%APPDATA%` or `%LOCALAPPDATA%` folders (such as `uv`, `npm`, `pnpm`, `go-build`, `rustup`, or `scoop`) as uninstalled leftovers. Portable CLI tools rarely write Windows Uninstall registry keys. Extend owner discovery to split `%PATH%` (`filepath.SplitList(os.Getenv("PATH"))`), skip missing/offline directories and Windows system dirs (`%WINDIR%\System32`, `%WINDIR%`, `PowerShell` inbox paths), and collect `.exe` / `.cmd` / `.bat` stems plus parent folder names (for example `...\scoop\shims\...` -> `scoop`, `...\.cargo\bin\cargo.exe` -> `cargo` / `rustup`, `uv.exe` -> `uv`, `node.exe` -> `npm` / `node-gyp`, `go.exe` -> `go` / `go-build`, `pnpm.exe` -> `pnpm`). Feed these known CLI owners into `ownerOf` so `orphans` treats their cache/config directories as owned by active tools.
 
 ## Acceptance criteria
 

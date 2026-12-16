@@ -230,7 +230,7 @@ A recheck of your Google Doc (16 ticket specs) against the repo is in the notes 
 | Q4 backup reclaim | `cleanvibe doctor --purge-old [--yes]`. `clean --reclaim` is unchanged. |
 | Q5 lock scope | `clean --yes` and `orphans --clean --yes` take the lock (CV-CLEAN-16). Dry runs do not. |
 | Q6 Restart Manager | Only after the CV-MOVE-18 rename probe fails (CV-MOVE-21, low priority). |
-| Q7 dev caches | Env-var hint first, junction only as fallback (CV-APPS-14). |
+| Q7 dev caches | Env-var hint first, junction only as fallback (CV-APPS-13). |
 | Q8 orphan names | Branch vocabulary wins: `cache` / `config` / `userdata` and `--include-userdata`. `%PATH%` owner discovery is CV-ORPH-7. More save markers are CV-ORPH-8. |
 | Q9 test speed | CV-QA-6 is Won't do. The 75 s target is dropped. The placeholder CV-GO-10 parallelises `TestCLI_RunsOnThisMachine`. |
 | Q10 doc update | You update the doc. CV-DOC-5 (LICENSE) stays To Do until D1 (license) is decided. CV-CLEAN-15 uses the corrected magic-byte check. |
@@ -239,13 +239,12 @@ A recheck of your Google Doc (16 ticket specs) against the repo is in the notes 
 
 | Key | Title | Size | Depends on |
 |---|---|---|---|
-| CV-MOVE-19 | Refuse non-NTFS target volumes | S | CV-MOVE-11 |
+| CV-MOVE-19 | Refuse non-NTFS target volumes | S | CV-MOVE-10 |
 | CV-MOVE-21 | Restart Manager PID attribution after a failed probe | S | CV-MOVE-18 |
 | CV-CLEAN-15 | Chromium cache magic, share-lock probe, EBWebView depth 2 | M | CV-CLEAN-14 |
 | CV-CLEAN-16 | Lock in `clean --yes` and `orphans --clean --yes` | S | CV-MOVE-14 |
 | CV-ORPH-7 | `%PATH%` executable owner discovery | M | CV-APPS-8, CV-ORPH-5 |
 | CV-ORPH-8 | More userdata markers (game saves, vaults) | S | CV-ORPH-5 |
-| CV-APPS-14 | Toolchain and AI data giants with env-var hints | M | CV-APPS-11 |
 
 Existing tickets patched with "Additional acceptance criteria (doc recheck)": CV-MOVE-15, CV-MOVE-16, CV-CLEAN-11, CV-CLEAN-13, CV-APPS-11, CV-CORRAL-1, CV-CORRAL-2, CV-CORRAL-3, CV-GO-8. CV-QA-6 is Won't do.
 
@@ -254,7 +253,7 @@ Existing tickets patched with "Additional acceptance criteria (doc recheck)": CV
 1. Phase 1 (correctness): CV-CLEAN-12 (finish the manual quota check), CV-CLEAN-16 right after CV-MOVE-14, CV-CLEAN-11, CV-MOVE-13 with CV-MOVE-19 as one preflight group.
 2. Phase 2: CV-MOVE-15, CV-MOVE-16, CV-MOVE-17.
 3. Phase 3: CV-CI-6, CV-GO-10.
-4. Phase 4: CV-APPS-9, CV-APPS-7, CV-APPS-11 then CV-APPS-14, CV-APPS-12, CV-APPS-13, CV-CLEAN-15 (after CV-CLEAN-14), CV-ORPH-7 and CV-ORPH-8 (next to CV-ORPH-5), CV-ORPH-6, CV-CLEAN-13.
+4. Phase 4: CV-APPS-9, CV-APPS-7, CV-APPS-11 then CV-APPS-12, CV-APPS-13, CV-CLEAN-15 (after CV-CLEAN-14), CV-ORPH-7 and CV-ORPH-8 (next to CV-ORPH-5), CV-ORPH-6, CV-CLEAN-13.
 5. Phase 5: CV-GO-7, CV-GO-8, then CV-GO-9 only if you still want it.
 6. Phase 6: CV-CORRAL-1, -2, -3.
 7. Last: CV-MOVE-21.
@@ -263,5 +262,6 @@ Existing tickets patched with "Additional acceptance criteria (doc recheck)": CV
 
 - **Merged into main:** CV-APPS-8, CV-APPS-10, CV-CLEAN-12 (status In Progress: the manual small-quota check is open and stays with CV-CI-6), CV-CLEAN-14, CV-MOVE-9, CV-MOVE-10, CV-MOVE-11, CV-MOVE-12, CV-MOVE-14, CV-MOVE-18, CV-ORPH-5, CV-GO-6 (spike, Done).
 - **Won't do:** CV-QA-6. **Cancelled:** CV-MOVE-20 (never created).
-- **To Do:** everything else, including the seven new tickets and CV-DOC-5 (waits for D1).
+- **To Do:** everything else, including the six new tickets and CV-DOC-5 (waits for D1).
 - Open from earlier: D1 (license), D3 to D9 still need your answer unless the answers above settle them.
+- CV-APPS-14 was merged into CV-APPS-13 (same hidden-giants report, env-var hints first). The key CV-APPS-14 is not reused.

@@ -16,11 +16,11 @@
 
 **As a** user running `chromium-universal-cache` across Electron, CEF, and WebView2 desktop apps
 **I want** cache folders verified by Chromium disk-cache magic bytes, running portable apps caught by file share-locks even when `ownerOf` has no match, and `EBWebView\Default` caches discovered safely
-**So that** coincidental folder layouts are never deleted, renamed tray apps are never cleaned while active, and WebView2 cache bloat is reclaimed without touching web browsers.
+**Need to** `chromium-cache-hardening`
 
 ## Summary
 
-Close the two known limits recorded in `CV-CLEAN-14` and add controlled WebView2 coverage:
+Goal: coincidental folder layouts are never deleted, renamed tray apps are never cleaned while active, and WebView2 cache bloat is reclaimed without touching web browsers. Close the two known limits recorded in `CV-CLEAN-14` and add controlled WebView2 coverage:
 1. **Binary magic check:** When verifying a Chromium disk-cache folder (`Cache`, `Cache\Cache_Data`, `GPUCache`, `Code Cache\js`, `Code Cache\wasm`, `*Dawn*Cache`, `*ShaderCache`), require at least one authentic magic header:
    - Top-level `index` starting with Blockfile `kIndexMagic` (`0xC103CAC3`, `uint32` little-endian), OR
    - Top-level `index` starting with SimpleCache `FakeIndexData` `kSimpleInitialMagicNumber` (`0xFCFB6D1BA7725C30`, `uint64` little-endian), OR
@@ -49,6 +49,7 @@ Q10 approved: probe top-level `index` (`0xC103CAC3` or `0xFCFB6D1BA7725C30`) or 
 
 ## Implementation notes (fill in after the work)
 
+- Verify the Blockfile and SimpleCache magic constants against the Chromium source before coding.
 - What changed:
 - How it was verified:
 - Known limits:

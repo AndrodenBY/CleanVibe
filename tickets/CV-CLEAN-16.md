@@ -16,11 +16,11 @@
 
 **As a** user with two terminal windows open
 **I want** `clean --yes` and `orphans --clean --yes` to acquire the same exclusive OS lock used by `move` and `undo`
-**So that** destructive cleanup never races against an active app move, corral, or second cleanup run, while dry runs remain instant and non-disruptive.
+**Need to** `clean-instance-lock`
 
 ## Summary
 
-`CV-MOVE-14` added single-instance `LockFileEx` locking for move operations, but `clean --yes` and `orphans --clean --yes` currently mutate the filesystem without taking the lock. Acquire the exclusive lock before executing `clean --yes` or `orphans --clean --yes` (failing fast with the standard lock-busy error if another mutating command holds it). Ensure read-only invocations (`scan`, `clean` without `--yes`, `apps`, `orphans` without `--clean --yes`, `rules`) do not block and do not run startup journal rollback when an exclusive lock is actively held by another process.
+Destructive cleanup must never race against an active app move, corral, or second cleanup run, while dry runs stay instant. A long-running move makes `clean --yes` fail fast by design, and the docs must say so. `CV-MOVE-14` added single-instance `LockFileEx` locking for move operations, but `clean --yes` and `orphans --clean --yes` currently mutate the filesystem without taking the lock. Acquire the exclusive lock before executing `clean --yes` or `orphans --clean --yes` (failing fast with the standard lock-busy error if another mutating command holds it). Ensure read-only invocations (`scan`, `clean` without `--yes`, `apps`, `orphans` without `--clean --yes`, `rules`) do not block and do not run startup journal rollback when an exclusive lock is actively held by another process.
 
 ## Acceptance criteria
 

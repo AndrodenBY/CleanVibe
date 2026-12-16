@@ -41,8 +41,7 @@ D10 and D14 approved. Roots come from `roots.txt` (guardrails in CV-APPS-9). Do 
 
 ## Additional acceptance criteria (doc recheck, user approved)
 
-- [ ] **AC6** (offline-root guard) Given a root in `%APPDATA%\CleanVibe\roots.txt` that is on an offline volume, then `orphans --clean --yes` aborts with a message unless the user overrides it.
-- [ ] **AC7** (sibling immunity, "Gate 0") Given a subfolder `D:\Apps\X` that has its own registry Uninstall hit, a `unins*.exe`, or a self-named `X.exe`, then it is never clustered into a root spill.
+- [ ] **AC6** (sibling immunity, "Gate 0") Given a subfolder `D:\Apps\X` that has its own registry Uninstall hit, a `unins*.exe`, or a self-named `X.exe`, then it is never clustered into a root spill.
 
 ## Implementation notes (fill in after the work)
 
