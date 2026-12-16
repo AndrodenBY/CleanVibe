@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 var uninstallKeys = []struct {
@@ -76,7 +77,7 @@ func installedApps() []appInfo {
 	return list
 }
 
-const appsUsage = "usage: cleanvibe apps [--details] [--snapshot <file>]"
+const appsUsage = "usage: cleanvibe apps [--details] [--snapshot <file>] | apps --recent [N] [--days D]"
 
 func parseAppsArgs(args []string) (details bool, snap string, err error) {
 	for i := 0; i < len(args); i++ {
@@ -99,6 +100,9 @@ func parseAppsArgs(args []string) (details bool, snap string, err error) {
 func apps() error { return appsCmd(os.Args[2:], os.Stdout) }
 
 func appsCmd(args []string, w io.Writer) error {
+	if len(args) > 0 && args[0] == "--recent" {
+		return recentCmd(args[1:], w, time.Now())
+	}
 	details, snap, err := parseAppsArgs(args)
 	if err != nil {
 		return err

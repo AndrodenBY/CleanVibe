@@ -110,9 +110,12 @@ Keep list: `%APPDATA%\CleanVibe\keep.txt`. One path per line. `#` starts a comme
 
 ```text
 cleanvibe apps [--details] [--snapshot <file>]
+cleanvibe apps --recent [N] [--days D]
 ```
 
 Lists installed apps that live on C:. Sources: the registry uninstall keys, folders in `Program Files`, and Steam libraries. The columns are size, name, source (`registry`, `uninstaller`, `icon`, `msi`, `folder`, `steam`), a `service` marker and the folder.
+
+`apps --recent` lists the apps installed in the last D days (default 7), newest first, at most N (default all). The date is the registry `InstallDate`. When it is missing or malformed, the creation time of the app folder is used and the line says `folder time`. It reads only and changes nothing.
 
 ```text
     7.7 MB  AutoHotkey                                registry               C:\Program Files\AutoHotkey
