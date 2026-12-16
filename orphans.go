@@ -29,6 +29,46 @@ type folderFacts struct {
 	HasConfig bool // settings file (.json .ini .cfg .conf .xml .yaml .yml .toml) inside
 	HasSaves  bool // a folder named save, saves, profile or documents inside
 	Truncated bool // the walk hit walkCap, so the facts are incomplete
+	HasMarker bool // a save-game or vault marker within markerDepth (CV-ORPH-8)
+}
+
+const markerDepth = 3
+
+var saveDirs = map[string]bool{"savegames": true, "saves": true, "save": true}
+var saveExts = map[string]bool{".sav": true, ".save": true, ".rpgsave": true, ".ess": true, ".skse": true}
+var notVaultDB = map[string]bool{"cookies.sqlite": true, "cache.db": true, "sentry.db": true}
+
+// isMarker reports whether an entry at rel (relative to the candidate, depth <= markerDepth) marks user data.
+func isMarker(rel string, d fs.DirEntry, size int64) bool {
+	name := strings.ToLower(d.Name())
+	if d.IsDir() {
+		return saveDirs[name]
+	}
+	ext := filepath.Ext(name)
+	if saveExts[ext] || name == "wallet.dat" || ext == ".kdbx" {
+		return true
+	}
+	dirs := strings.Split(strings.ToLower(filepath.Dir(rel)), `\`)
+	if (ext == ".sqlite" || ext == ".db") && size > 64<<10 && !notVaultDB[name] {
+		for _, x := range dirs {
+			if strings.Contains(x, "cache") || strings.Contains(x, "log") {
+				return false
+			}
+		}
+		return true
+	}
+	// Profiles\<save or profile file>
+	return dirs[len(dirs)-1] == "profiles" && (strings.Contains(name, "save") || strings.Contains(name, "profile"))
+}
+
+// isLocalLow reports whether a path sits under AppData\LocalLow (Unity's player data).
+func isLocalLow(p string) bool {
+	for _, x := range strings.Split(p, `\`) {
+		if strings.EqualFold(x, "LocalLow") {
+			return true
+		}
+	}
+	return false
 }
 
 // Evidence and data class labels. An undecidable class counts as userdata.
@@ -46,6 +86,10 @@ var saveNames = map[string]bool{"save": true, "saves": true, "profile": true, "d
 // classify returns the data class of a folder from facts already gathered.
 func classify(path string, roaming bool, f folderFacts) string {
 	switch {
+	case f.HasMarker:
+		return clsUserdata
+	case isLocalLow(path) && !f.OnlyCache:
+		return clsUserdata // Unity player data unless only logs, crashes or caches
 	case f.HasSaves || saveNames[strings.ToLower(filepath.Base(path))]:
 		return clsUserdata
 	case f.HasData && f.Size > 50<<20:
@@ -191,7 +235,11 @@ func gatherFacts(p string) (f folderFacts) {
 		if d.Type()&fs.ModeSymlink != 0 {
 			return filepath.SkipDir // junctions and links: never follow
 		}
-		if info, e := d.Info(); e == nil {
+		info, e := d.Info()
+		if rel, _ := filepath.Rel(p, q); q != p && strings.Count(rel, `\`) < markerDepth && e == nil && isMarker(rel, d, info.Size()) {
+			f.HasMarker = true
+		}
+		if e == nil {
 			if info.ModTime().After(f.Newest) {
 				f.Newest = info.ModTime()
 			}
@@ -261,16 +309,42 @@ func (c *scoreCtx) candidates(root string) (out []string) {
 	return
 }
 
-// findOrphans scores every candidate under the roots and returns those at or above min.
-func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
-	for _, r := range []struct {
-		path string
-		roam bool
-	}{{local, false}, {roaming, true}} {
-		if r.path == "" {
+// lowCandidates lists Vendor\App folders under LocalLow, where Unity stores player data.
+func lowCandidates(root string) (out []string) {
+	vs, _ := os.ReadDir(root)
+	for _, v := range vs {
+		if t := normName(v.Name()); !v.IsDir() || t == "" || notOwned[t] {
 			continue
 		}
-		for _, p := range c.candidates(r.path) {
+		as, _ := os.ReadDir(filepath.Join(root, v.Name()))
+		for _, a := range as {
+			if a.IsDir() {
+				out = append(out, filepath.Join(root, v.Name(), a.Name()))
+			}
+		}
+	}
+	return
+}
+
+// findOrphans scores every candidate under the roots and returns those at or above min.
+func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
+	roots := []string{local, roaming}
+	if local != "" {
+		roots = append(roots, filepath.Join(filepath.Dir(local), "LocalLow"))
+	}
+	for i, root := range roots {
+		if root == "" {
+			continue
+		}
+		r := struct {
+			path string
+			roam bool
+		}{root, i == 1}
+		cands := c.candidates(r.path)
+		if i == 2 {
+			cands = lowCandidates(r.path)
+		}
+		for _, p := range cands {
 			if _, deny := c.scoreFolder(p, r.roam, folderFacts{}); deny {
 				continue // cheap check first: skip the walk
 			}

@@ -148,7 +148,7 @@ Scores each folder in `%LOCALAPPDATA%` and `%APPDATA%` that no installed app see
 79 folders at level weak or higher. Nothing was changed.
 ```
 
-Two more columns say how sure the match is and what the folder holds. **Evidence** is `matched` (a snapshot entry of an uninstalled app matches the name) or `unmatched`. **Class** is `cache` (only cache, log or temp folders), `config` (settings files, or a Roaming folder) or `userdata` (a database over 50 MB, a folder named save, saves, profile or documents, or a class the tool cannot decide).
+Two more columns say how sure the match is and what the folder holds. **Evidence** is `matched` (a snapshot entry of an uninstalled app matches the name) or `unmatched`. **Class** is `cache` (only cache, log or temp folders), `config` (settings files, or a Roaming folder) or `userdata` (a database over 50 MB, a folder named save, saves, profile or documents, a save or vault marker within 3 levels such as `SaveGames`, `.sav`, `.kdbx`, `wallet.dat` or a database over 64 KB, any `AppData\LocalLow\<Vendor>\<App>` folder that holds more than logs, crashes and caches, or a class the tool cannot decide).
 
 Treat the score as a hint. Check a folder by hand before you delete it.
 
