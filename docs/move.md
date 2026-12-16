@@ -45,7 +45,7 @@ Robocopy exit codes 0 to 3 count as success (nothing copied, files copied, extra
 
 ## The journal
 
-File: `%LOCALAPPDATA%\cleanvibe\moves.json`. If `CLEANVIBE_HOME` is set, the file is `%CLEANVIBE_HOME%\moves.json`. Each move is one record with source, target, backup path, state, process id, time and saved registry values. It is written to a temp file, flushed and renamed, so a crash does not leave a half file. If CleanVibe cannot write the journal before the move, the move does not start.
+File: `%LOCALAPPDATA%\cleanvibe\moves.json`. If `CLEANVIBE_HOME` is set, the file is `%CLEANVIBE_HOME%\moves.json`. Each move is one record with source, target, backup path, state, process id, time and saved registry values. It is written by one shared helper, `WriteJSONAtomic` (also used for `corrals.json` later): a unique temp file in the same folder, `Sync`, then `MoveFileEx` with `REPLACE_EXISTING|WRITE_THROUGH`. If an antivirus scan holds the file, the replace is tried 5 times over about 150 ms (on access denied or sharing violation). On failure the old file stays and the temp file is removed. Before each replace, a valid current file is copied to `moves.json.bak`. If `moves.json` is empty or damaged and the `.bak` is valid, CleanVibe prints a warning and uses the `.bak`. If both are damaged, `move` and `undo` stop with a clear message and change neither file. Stale temp files (older than one minute) are removed at the next write and are never read as the journal. If CleanVibe cannot write the journal before the move, the move does not start.
 
 States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`. The last three are final.
 
