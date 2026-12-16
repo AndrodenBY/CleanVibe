@@ -9,6 +9,7 @@
 # The tmp rule never applies to a branch with an unknown name. Every other gate is unchanged.
 # CV-PAR-8: a second table lists local branches (not main) that have no worktree. REMOVE = merged into main, no worktree has it,
 # no ledger entry in state planned, running, approved or working names it, and it is not in -Keep. -Apply runs git branch -d on those.
+# CV-PAR-10: a worktree whose removal failed skips git worktree prune (so its entry stays), and its branch is KEEP, 'worktree removal failed'. Exit code 1.
 # Never pushes. Never touches remote branches, tags or stashes. Works in Windows PowerShell 5.1 and 7.
 param(
     [switch]$Apply,
@@ -132,7 +133,7 @@ function Get-CleanRows {
 
 function Get-BranchRows {
     # One row per local branch except main. REMOVE or KEEP, <why>. Reads only; changes nothing.
-    param([string]$Dir, [string]$Main, [string[]]$Keep, $Working)
+    param([string]$Dir, [string]$Main, [string[]]$Keep, $Working, $FailedBranches = @{})
     $entries = Get-WorktreeEntries $Dir
     $mainPath = $entries[0].Path
     $checked = @{}
@@ -145,6 +146,7 @@ function Get-BranchRows {
         $kind = if (-not $bi.Known) { 'unknown name' } elseif ($bi.Key) { "$($bi.Kind) $($bi.Key)" } else { $bi.Kind }
         $merged = Get-MergedState $mainPath $b $Main
         if ($Keep -contains $b) { $d = 'KEEP, listed'; $why = 'named in -Keep' }
+        elseif ($FailedBranches.ContainsKey($b)) { $d = 'KEEP, worktree'; $why = "worktree removal failed: $($FailedBranches[$b])" }
         elseif ($checked.ContainsKey($b)) { $d = 'KEEP, worktree'; $why = "checked out in $($checked[$b])" }
         elseif ($Working.Active.ContainsKey($b)) { $d = 'KEEP, ledger'; $why = "ledger state is $($Working.Active[$b])" }
         elseif ($merged -eq 'no') { $d = 'KEEP, unmerged'; $why = "has commits that are not in $Main" }
@@ -155,10 +157,38 @@ function Get-BranchRows {
     , $rows
 }
 
+function Backup-WorktreeLink {
+    # Copies the admin folder of a linked worktree (.git/worktrees/<id>) and reads its .git file. Returns $null if it cannot.
+    param([string]$Path)
+    $gf = Join-Path $Path '.git'
+    if (-not (Test-Path -LiteralPath $gf -PathType Leaf)) { return $null }
+    $line = (Get-Content -LiteralPath $gf -TotalCount 1)
+    if ("$line" -notlike 'gitdir: *') { return $null }
+    $admin = $line.Substring(8).Trim()
+    if (-not (Test-Path -LiteralPath $admin -PathType Container)) { return $null }
+    $copy = Join-Path ([IO.Path]::GetTempPath()) ('par-wt-' + [guid]::NewGuid().ToString('N'))
+    Copy-Item -LiteralPath $admin -Destination $copy -Recurse
+    @{ Line = $line; Admin = $admin; Copy = $copy }
+}
+
+function Restore-WorktreeLink {
+    # After a failed git worktree remove: puts back the admin folder and the .git file if git deleted them.
+    param($Backup, [string]$Path)
+    if (-not $Backup) { return }
+    try {
+        if (-not (Test-Path -LiteralPath $Backup.Admin)) { Copy-Item -LiteralPath $Backup.Copy -Destination $Backup.Admin -Recurse }
+        if ((Test-Path -LiteralPath $Path -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $Path '.git'))) {
+            Set-Content -LiteralPath (Join-Path $Path '.git') -Value $Backup.Line -Encoding ASCII
+        }
+    } catch { Write-Host "FAILED to restore worktree link $Path`: $($_.Exception.Message)" }
+    finally { Remove-Item -LiteralPath $Backup.Copy -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 function Invoke-Clean {
     # Returns @{ Rows; BranchRows; Failures; Refused }. Prints actions with Write-Host.
     param([string]$Dir, [string]$Main, [bool]$DoApply, [string[]]$ProtectPaths, [string[]]$Keep = @())
-    $res = @{ Rows = @(); BranchRows = @(); Failures = 0; Refused = $null }
+    $res = @{ Rows = @(); BranchRows = @(); Failures = 0; Refused = $null; FailedRemovals = @() }
+    $failedBranches = @{}
     if ((Invoke-Git $Dir @('rev-parse', '--verify', '--quiet', "refs/heads/$Main")).Code -ne 0) {
         $res.Refused = "Branch '$Main' does not exist."; return $res
     }
@@ -183,16 +213,26 @@ function Invoke-Clean {
             $why = if ($now.Count -eq 1) { $now[0].Decision } else { 'entry gone' }
             Write-Host "skip   $($row.Branch): state changed, now '$why'"; continue
         }
+        # CV-PAR-10: git can unregister the worktree and delete its .git link before it fails on a held folder. Back them up to restore them.
+        $bk = Backup-WorktreeLink $row.Path
         $r = Invoke-Git $mainPath @('worktree', 'remove', $row.Path)
-        if ($r.Code -ne 0) { Write-Host "FAILED worktree remove $($row.Path): $($r.Out -join ' ')"; $res.Failures++; continue }
+        if ($r.Code -ne 0) { Restore-WorktreeLink $bk $row.Path; Write-Host "FAILED worktree remove $($row.Path): $($r.Out -join ' ')"; $res.Failures++; $res.FailedRemovals += @{ Path = $row.Path; Branch = $row.BranchName }; $failedBranches[$row.BranchName] = $row.Path; continue }
+        if ($bk) { Remove-Item -LiteralPath $bk.Copy -Recurse -Force -ErrorAction SilentlyContinue }
         Write-Host "removed worktree $($row.Path)"
         $b = Invoke-Git $mainPath @('branch', '-d', $row.BranchName)
         if ($b.Code -ne 0) { Write-Host "FAILED branch -d $($row.BranchName): $($b.Out -join ' ')"; $res.Failures++ }
         else { Write-Host "deleted branch $($row.BranchName)" }
     }
-    $p = Invoke-Git $mainPath @('worktree', 'prune')
-    if ($p.Code -ne 0) { Write-Host "FAILED worktree prune: $($p.Out -join ' ')"; $res.Failures++ } else { Write-Host 'ran git worktree prune' }
+    # CV-PAR-10: git may delete the .git link of a worktree it could not remove, and prune would then unregister it.
+    # The link is restored above. As a second guard, after any failed removal the prune and the branch deletes that depend on it wait for the next run.
+    $skipPrune = $res.FailedRemovals.Count -gt 0
+    if ($skipPrune) { Write-Host 'skipped git worktree prune: a worktree removal failed' }
+    else {
+        $p = Invoke-Git $mainPath @('worktree', 'prune')
+        if ($p.Code -ne 0) { Write-Host "FAILED worktree prune: $($p.Out -join ' ')"; $res.Failures++ } else { Write-Host 'ran git worktree prune' }
+    }
     foreach ($row in $res.Rows) {
+        if ($skipPrune) { break }
         if ($row.Action -ne 'PRUNE' -or -not ($row.PSObject.Properties.Name -contains 'DeleteBranch')) { continue }
         if ((Get-MergedState $mainPath $row.BranchName $Main) -ne 'yes') { continue }
         $b = Invoke-Git $mainPath @('branch', '-d', $row.BranchName)
@@ -200,7 +240,7 @@ function Invoke-Clean {
         else { Write-Host "deleted branch $($row.BranchName)" }
     }
     # CV-PAR-8: branches without a worktree. Build the table again: the steps above freed some branches.
-    $res.BranchRows = Get-BranchRows $Dir $Main $Keep $working
+    $res.BranchRows = Get-BranchRows $Dir $Main $Keep $working $failedBranches
     foreach ($row in $res.BranchRows) {
         if ($row.Action -ne 'REMOVE') { continue }
         $b = Invoke-Git $mainPath @('branch', '-d', $row.Branch)
@@ -340,6 +380,25 @@ function Invoke-SelfTest {
         Check 'PAR-8 AC4 -Apply kept worktree and ledger branches' (($branches -contains 'b-dirty') -and ($branches -contains 'b-nw-ledger-planned') -and ($branches -contains 'b-nw-ledger-running') -and ($branches -contains 'b-nw-ledger-approved'))
         Check 'PAR-8 AC5 -Apply kept -Keep branch and main' (($branches -contains 'b-nw-keep') -and ($branches -contains 'main'))
 
+        # CV-PAR-10: an open file makes git worktree remove fail. The branch and the entry must stay.
+        foreach ($n in 'fail', 'ok') { & $g $m @('worktree', 'add', '-q', '-b', "b-p10-$n", (Join-Path $tmp "wt-p10-$n"), 'main') }
+        $failDir = Join-Path $tmp 'wt-p10-fail'
+        Set-Content (Join-Path $failDir 'held.txt') 'x'
+        & $g $failDir @('add', 'held.txt'); & $g $failDir @('commit', '-q', '-m', 'held'); & $g $m @('merge', '-q', '--no-edit', 'b-p10-fail')
+        $fs = [IO.File]::Open((Join-Path $failDir 'held.txt'), 'Open', 'Read', 'Read')
+        try {
+            $r = Invoke-Clean -Dir $m -Main 'main' -DoApply $true -ProtectPaths @($m)
+        } finally { $fs.Dispose() }
+        $branches = @(& $g $m @('branch', '--format=%(refname:short)'))
+        $list = (& $g $m @('worktree', 'list', '--porcelain')) -join '|'
+        $br = & $row $r.BranchRows 'b-p10-fail'
+        Check 'PAR-10 AC1 failed worktree: branch kept, KEEP with reason' (($branches -contains 'b-p10-fail') -and $br.Action -eq 'KEEP' -and $br.Reason -like '*worktree removal failed*')
+        Check 'PAR-10 AC2 failed worktree stays registered, folder kept' (($list -like '*wt-p10-fail*') -and (Test-Path -LiteralPath $failDir))
+        Check 'PAR-10 AC2 entry is not left locked' ($list -notmatch 'wt-p10-fail[^|]*(\|[^|]*)*\|locked')
+        Check 'PAR-10 AC3 other worktree and its merged branch removed' (($list -notlike '*wt-p10-ok*') -and ($branches -notcontains 'b-p10-ok'))
+        Check 'PAR-10 AC4 no commit lost' ((& $g $m @('log', '--format=%s', 'b-p10-fail')) -contains 'held')
+        Check 'PAR-10 AC5 failure counted and listed' ($r.Failures -ge 1 -and $r.FailedRemovals.Count -eq 1 -and $r.FailedRemovals[0].Branch -eq 'b-p10-fail' -and $r.FailedRemovals[0].Path -like '*wt-p10-fail')
+
         # damaged ledger: dry run shows the table, -Apply refuses and removes nothing
         & $g $m @('worktree', 'add', '-q', '-b', 'b-late', (Join-Path $tmp 'wt-late'), 'main')
         Set-Content (Join-Path $m '.par/state.json') '{ not json'
@@ -374,5 +433,10 @@ if ($result.Refused) {
     Write-Host "Warning: $($result.Refused)"
 }
 if (-not $Apply) { Write-Host 'Dry run: nothing was changed. Use -Apply to remove the REMOVE rows.' }
+if ($result.FailedRemovals.Count) {
+    Write-Host 'Worktree removal failed for:'
+    foreach ($f in $result.FailedRemovals) { Write-Host "  $($f.Path)  (branch $($f.Branch) kept)" }
+    Write-Host 'Delete the owning session first, then run par clean -Apply again.'
+}
 if ($result.Failures) { exit 1 }
 exit 0
