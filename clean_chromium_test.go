@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
 
 // chromiumEnv makes fake APPDATA / LOCALAPPDATA and returns the universal rule from rules.json.
@@ -35,9 +37,12 @@ func chromiumEnv(t *testing.T) (app, local string, rule clRule) {
 // mkChromium builds a signed app folder with caches and user data.
 func mkChromium(t *testing.T, dir string) {
 	for _, f := range []string{"Local State", "Preferences", `Local Storage\leveldb\1.ldb`, `Cookies`, `IndexedDB\x\y`,
-		`Session Storage\a`, `Cache\Cache_Data\index`, `GPUCache\data_0`, `Code Cache\js\index`, `Crashpad\reports\r.dmp`, `Crashpad\settings.dat`} {
+		`Session Storage\a`, `GPUCache\data_0`, `Code Cache\js\index`, `Crashpad\reports\r.dmp`, `Crashpad\settings.dat`} {
 		clWrite(t, filepath.Join(dir, f), "data1234")
 	}
+	clWrite(t, filepath.Join(dir, `Cache\Cache_Data\index`), string(clSimpleCacheMagic)+"rest")
+	clWrite(t, filepath.Join(dir, `GPUCache\index`), string(clBlockfileMagic)+"rest")
+	clWrite(t, filepath.Join(dir, `Code Cache\js\index`), string(clSimpleCacheMagic)+"rest")
 }
 
 func cleanChromium(t *testing.T, r clRule, yes bool, env clEnv) (string, clReport) {
@@ -177,4 +182,195 @@ func TestClean_ChromiumOwnerExes(t *testing.T) { // exe of the owning app, not o
 	if clExists(filepath.Join(app, "Foo", "GPUCache", "data_0")) {
 		t.Error("not cleaned when not running")
 	}
+}
+
+// holdOpen opens path with full sharing, as a running app would, and releases it at the end of the test.
+func holdOpen(t *testing.T, path string) func() {
+	t.Helper()
+	u, _ := windows.UTF16PtrFromString(path)
+	h, err := windows.CreateFile(u, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	closeFn := func() {
+		if !closed {
+			closed = true
+			windows.CloseHandle(h)
+		}
+	}
+	t.Cleanup(closeFn)
+	return closeFn
+}
+
+func TestClean_ChromiumMagicAccepted(t *testing.T) { // CV-CLEAN-15 AC1
+	cases := map[string]struct{ file, data string }{
+		"blockfile index":   {`Cache\index`, string(clBlockfileMagic) + "tail"},
+		"simplecache index": {`Cache\index`, string(clSimpleCacheMagic) + "tail"},
+		"simplecache entry": {`Cache\Cache_Data\0123456789abcdef_0`, string(clSimpleCacheMagic) + "tail"},
+		"code cache js":     {`Code Cache\js\index`, string(clBlockfileMagic)},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			app, _, r := chromiumEnv(t)
+			clWrite(t, filepath.Join(app, "Foo", "Local State"), "{}")
+			clWrite(t, filepath.Join(app, "Foo", "Preferences"), "{}")
+			clWrite(t, filepath.Join(app, "Foo", c.file), c.data)
+			clWrite(t, filepath.Join(app, "Foo", `Cache\Cache_Data\data_1`), "x") // shape
+			out, _ := cleanChromium(t, r, false, clEnv{})
+			if !strings.Contains(out, "Foo") {
+				t.Errorf("verified cache not listed:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestClean_ChromiumMagicRejected(t *testing.T) { // CV-CLEAN-15 AC2 (negative)
+	app, _, r := chromiumEnv(t)
+	for _, f := range []string{"Local State", "Preferences"} {
+		clWrite(t, filepath.Join(app, "Foo", f), "{}")
+	}
+	clWrite(t, filepath.Join(app, "Foo", `Cache\index`), "not-a-cache")
+	clWrite(t, filepath.Join(app, "Foo", `Cache\Cache_Data\x_0`), "not-a-cache")
+	clWrite(t, filepath.Join(app, "Foo", `Crashpad\reports\r.dmp`), "dump")
+	// the-real-index with the SimpleCache magic is not evidence
+	clWrite(t, filepath.Join(app, "Foo", `Code Cache\js\index-dir\the-real-index`), string(clSimpleCacheMagic))
+	if u := r.units(); len(u) != 0 {
+		t.Fatalf("units = %v, want none", u)
+	}
+	cleanChromium(t, r, true, clEnv{})
+	for _, p := range []string{`Cache\index`, `Cache\Cache_Data\x_0`, `Crashpad\reports\r.dmp`} {
+		if !clExists(filepath.Join(app, "Foo", p)) {
+			t.Errorf("%s deleted", p)
+		}
+	}
+}
+
+func TestClean_ChromiumMagicPerFolder(t *testing.T) { // a verified cache does not verify a sibling without magic
+	app, _, r := chromiumEnv(t)
+	mkChromium(t, filepath.Join(app, "Foo")) // Cache and GPUCache are verified
+	clWrite(t, filepath.Join(app, "Foo", `ShaderCache\junk.bin`), "x")
+	cleanChromium(t, r, true, clEnv{})
+	if clExists(filepath.Join(app, "Foo", `Cache\Cache_Data\index`)) {
+		t.Error("verified cache stays")
+	}
+	for _, p := range []string{`ShaderCache\junk.bin`} {
+		if !clExists(filepath.Join(app, "Foo", p)) {
+			t.Errorf("%s deleted without magic", p)
+		}
+	}
+}
+
+func TestClean_ChromiumShareLockSkips(t *testing.T) { // CV-CLEAN-15 AC3
+	for _, anchor := range []string{`Network\Cookies`, `LOCK`} {
+		t.Run(anchor, func(t *testing.T) {
+			app, _, r := chromiumEnv(t)
+			mkChromium(t, filepath.Join(app, "custom_name"))
+			clWrite(t, filepath.Join(app, "custom_name", anchor), "x")
+			release := holdOpen(t, filepath.Join(app, "custom_name", anchor))
+			out, rep := cleanChromium(t, r, true, clEnv{}) // no process matches: only the probe can know
+			if !strings.Contains(out, "is running") || !clExists(filepath.Join(app, "custom_name", `GPUCache\data_0`)) {
+				t.Errorf("busy app not skipped:\n%s", out)
+			}
+			if rep.Totals.Bytes != 0 {
+				t.Errorf("freed %d bytes from a busy app", rep.Totals.Bytes)
+			}
+			release()
+			cleanChromium(t, r, true, clEnv{})
+			if clExists(filepath.Join(app, "custom_name", `GPUCache\data_0`)) {
+				t.Error("not cleaned after the handle closed")
+			}
+		})
+	}
+}
+
+func TestClean_ChromiumShareLockFreeFiles(t *testing.T) { // closed anchor files do not block (negative of AC3)
+	app, _, r := chromiumEnv(t)
+	mkChromium(t, filepath.Join(app, "Foo"))
+	clWrite(t, filepath.Join(app, "Foo", "LOCK"), "")
+	if b := clBusy(filepath.Join(app, "Foo")); b != "" {
+		t.Errorf("busy = %q with no open handle", b)
+	}
+	cleanChromium(t, r, true, clEnv{})
+	if clExists(filepath.Join(app, "Foo", `GPUCache\data_0`)) {
+		t.Error("idle app not cleaned")
+	}
+}
+
+func mkEBWebView(t *testing.T, base string) {
+	clWrite(t, filepath.Join(base, "EBWebView", "Local State"), "{}")
+	for _, f := range []string{"Preferences", `GPUCache\data_0`, `Code Cache\js\a`, `Crashpad\reports\r.dmp`} {
+		clWrite(t, filepath.Join(base, "EBWebView", "Default", f), "data1234")
+	}
+	clWrite(t, filepath.Join(base, "EBWebView", "Default", `Cache\Cache_Data\index`), string(clSimpleCacheMagic))
+	clWrite(t, filepath.Join(base, "EBWebView", "Default", `Local Storage\l`), "keep")
+}
+
+func TestClean_ChromiumEBWebViewListed(t *testing.T) { // CV-CLEAN-15 AC4
+	_, local, r := chromiumEnv(t)
+	mkEBWebView(t, filepath.Join(local, "PowerTool"))
+	out, _ := cleanChromium(t, r, true, clEnv{})
+	if !strings.Contains(out, "PowerTool") {
+		t.Fatalf("EBWebView app not listed:\n%s", out)
+	}
+	d := filepath.Join(local, "PowerTool", "EBWebView", "Default")
+	if clExists(filepath.Join(d, `Cache\Cache_Data\index`)) {
+		t.Error("EBWebView cache stays")
+	}
+	for _, p := range []string{`Local Storage\l`, `Preferences`, `..\Local State`} {
+		if !clExists(filepath.Join(d, p)) {
+			t.Errorf("user data %s deleted", p)
+		}
+	}
+}
+
+func TestClean_ChromiumEBWebViewRules(t *testing.T) { // EBWebView needs magic, a LOCALAPPDATA parent and no browser name
+	app, local, r := chromiumEnv(t)
+	mkEBWebView(t, filepath.Join(app, "RoamingTool")) // %APPDATA% is not searched at depth 2
+	mkEBWebView(t, filepath.Join(local, "Mozilla"))
+	mkEBWebView(t, filepath.Join(local, "Vendor", "Deep")) // deeper than *\EBWebView
+	clWrite(t, filepath.Join(local, "NoMagic", "EBWebView", "Local State"), "{}")
+	clWrite(t, filepath.Join(local, "NoMagic", "EBWebView", "Default", "Preferences"), "{}")
+	clWrite(t, filepath.Join(local, "NoMagic", "EBWebView", "Default", `Cache\Cache_Data\index`), "not-a-cache")
+	if u := r.units(); len(u) != 0 {
+		t.Errorf("units = %v, want none", u)
+	}
+}
+
+func TestClean_ChromiumBrowserRootsIgnored(t *testing.T) { // CV-CLEAN-15 AC5 (negative)
+	_, local, r := chromiumEnv(t)
+	mkChromium(t, filepath.Join(local, `Microsoft\Edge\User Data\Default`))
+	mkChromium(t, filepath.Join(local, `Google\Chrome\User Data\Default`))
+	mkChromium(t, filepath.Join(local, `BraveSoftware`))
+	if u := r.units(); len(u) != 0 {
+		t.Errorf("browser caches listed: %v", u)
+	}
+	for _, rel := range []string{`Google\Chrome`, `Microsoft\Edge\User Data`, `BraveSoftware`, `Mozilla`, `Vivaldi`, `Arc`, `Opera Software`} {
+		if !clBrowserRoot(rel) {
+			t.Errorf("%s not a browser root", rel)
+		}
+	}
+	if clBrowserRoot("PowerTool") || clBrowserRoot(`Google\Drive`) {
+		t.Error("non-browser folder excluded")
+	}
+}
+
+// FuzzClean_CacheMagic: a folder is a verified cache exactly when index or a *_0 file starts with a known magic.
+func FuzzClean_CacheMagic(f *testing.F) {
+	f.Add(append([]byte{0xC3, 0xCA, 0x03, 0xC1}, "x"...), false)
+	f.Add(append([]byte{0x30, 0x5C, 0x72, 0xA7, 0x1B, 0x6D, 0xFB, 0xFC}, "x"...), true)
+	f.Add([]byte("not-a-cache"), false)
+	f.Add([]byte{0xC3, 0xCA, 0x03}, true)
+	f.Fuzz(func(t *testing.T, data []byte, entry bool) {
+		dir := t.TempDir()
+		name := "index"
+		if entry {
+			name = "abc_0"
+		}
+		os.WriteFile(filepath.Join(dir, name), data, 0o644)
+		want := bytes.HasPrefix(data, clSimpleCacheMagic) || !entry && bytes.HasPrefix(data, clBlockfileMagic)
+		if got := clCacheMagic(dir); got != want {
+			t.Fatalf("clCacheMagic(%q, entry=%v) = %v, want %v", data, entry, got, want)
+		}
+	})
 }
