@@ -7,10 +7,10 @@
 | **Priority** | High |
 | **Component** | shared |
 | **Labels** | process, powershell, tooling, safety |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | User request: be sure that parallel work did not touch other features |
 | **Depends on** | CV-PAR-1 (dispatcher, `common.ps1`), CV-QA-8 (`scripts/test.ps1`) |
-| **Files** | `scripts/par/verify.ps1` (new, command `check`), `scripts/par/merge.ps1` (new), `docs/parallel-work/merge.md` (new) |
+| **Files** | `scripts/par/verify.ps1` (new, the check logic), `scripts/par/check.ps1` (new, one-line wrapper: the command `check`), `scripts/par/merge.ps1` (new), `docs/parallel-work/merge.md` (new) |
 
 ## Problem
 
@@ -44,6 +44,6 @@ Out of scope: fast-forwarding `main` (a manual, approved step), conflict resolut
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits: a branch that passes the scope check can still break a feature through a shared package variable. The `-short` gate and the final full run exist for that case.
+- What changed: new `scripts/par/verify.ps1` (the gate: scope, approved commits, `go vet`, `go vet -tags crashtest`, `gofmt -l`, `scripts/test.ps1 -Feature <Component>`, all in a temporary detached worktree), `scripts/par/check.ps1` (one-line wrapper, because the dispatcher runs `scripts/par/<command>.ps1`), `scripts/par/merge.ps1` (refuse on main, run check, `git merge --no-ff --no-commit`, abort on a conflict, `go test -short` on the merged tree, then `git commit --no-edit`; `-Final`; `-SelfTest`), `docs/parallel-work/merge.md`. Ledger fields used: `branch` and `approved` (SHA list or comma string, 7+ characters each).
+- How it was verified: `powershell -ExecutionPolicy Bypass -File scripts/par/merge.ps1 -SelfTest` passes 21 checks (AC1 to AC8) in a temporary repo with fake `go`, `gofmt` and `test.ps1` (about 2 minutes on a loaded machine: many child processes). `par.ps1 check` and `par.ps1 merge` without arguments work through the dispatcher. `gofmt -l .`, `go vet ./...`, `go vet -tags crashtest ./...` and `go test -short ./...` pass.
+- Known limits: a branch that passes the scope check can still break a feature through a shared package variable. The `-short` gate and the final full run exist for that case. Only committed work is checked. `merge` needs the `approved` SHAs in the ledger (CV-PAR-2 `note`). A component with no feature in `test.ps1` falls back to `go test -short ./...`.
