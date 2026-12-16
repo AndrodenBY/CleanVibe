@@ -44,6 +44,14 @@ Details: [parallel-work/sessions.md](parallel-work/sessions.md).
 4. Delete sessions first, then run `par clean -Apply`. The app then removes the worktree and no locked folder blocks the clean.
 5. A session with live work is never in the DELETE list.
 
+## Status report
+
+Details: [parallel-work/status.md](parallel-work/status.md).
+
+1. After every session report and before every clean-up, the coordinator runs `scripts/par.ps1 status -Sessions <file>`.
+2. The `-Sessions` file holds the output of the app's session list call. A script cannot read it.
+3. Each worktree and branch gets one action: WORKING, COMMIT, MERGE, REMOVE or ASK. The command only reports.
+
 ## Ticket fields
 
 - `Files`: paths only, one per line or comma-separated. No prose, no `(new)`. Paths are relative to the repo root.
