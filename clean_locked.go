@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -112,11 +113,25 @@ func clNonAdminCanSwap(d string) (bool, error) {
 	return false, nil
 }
 
+// clReclaimable: true for a log-like file name that --reclaim may empty (.log .txt .out .old .etl,
+// or a rotated log such as x.log.1 / x.log.2024-01-01). Anything else (a SQLite or LevelDB file,
+// an mmap cache) can be corrupted by truncation while its program holds it open.
+func clReclaimable(name string) bool {
+	n := strings.ToLower(filepath.Base(name))
+	for _, ext := range []string{".log", ".txt", ".out", ".old", ".etl"} {
+		if strings.HasSuffix(n, ext) {
+			return true
+		}
+	}
+	i := strings.LastIndex(n, ".log.")
+	return i >= 0 && i+5 < len(n) && strings.Trim(n[i+5:], "0123456789-_.") == ""
+}
+
 // locked handles a file that cannot be deleted because it is in use.
-// Reclaim empties it now. OnReboot queues its deletion. When neither works it counts as locked.
+// Reclaim empties it now, for log-like files only (clReclaimable). OnReboot queues its deletion. When neither works it counts as locked.
 func (o *clOpts) locked(p string, fi fs.FileInfo, st *clStats) {
 	done := false
-	if o.Reclaim && clTruncateFn(p) == nil {
+	if o.Reclaim && clReclaimable(p) && clTruncateFn(p) == nil {
 		st.Reclaimed++
 		st.Size += fi.Size()
 		done = true

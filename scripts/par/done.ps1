@@ -54,8 +54,8 @@ if ($SelfTest) {
         $goStub = Join-Path $base 'gostub.ps1'; $fmtStub = Join-Path $base 'fmtstub.ps1'
         New-Item -ItemType Directory -Path (Join-Path $main 'tickets') | Out-Null
         $tPath = 'tickets/CV-T-1.md'
-        $setT = { param($status, $box) Set-Content (Join-Path $wt $tPath) "# CV-T-1 — Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | $status |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n| **Wave** | 2 |`n`n- [$box] **AC1** thing" }
-        Set-Content (Join-Path $main $tPath) "# CV-T-1 — Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | To Do |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n`n- [ ] **AC1** thing"
+        $setT = { param($status, $box) Set-Content (Join-Path $wt $tPath) "# CV-T-1 $([char]0x2014) Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | $status |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n| **Wave** | 2 |`n`n- [$box] **AC1** thing" }
+        Set-Content (Join-Path $main $tPath) "# CV-T-1 $([char]0x2014) Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | To Do |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n`n- [ ] **AC1** thing"
         Set-Content (Join-Path $main 'a.txt') 'one'; Set-Content (Join-Path $main 'x.go') 'package x'
         & $gm add -A; & $gm commit -q -m init
         & $gm worktree add -q -b claude/t-cv-t-1-aaaaaa $wt
@@ -199,8 +199,8 @@ if ($open.Count) { Add-Fail 2 "$($open.Count) unticked acceptance criteria:"; $o
 if ($tk.Status -ne 'Done') { Add-Fail 2 "Status is '$($tk.Status)', not Done" }
 if (-not $tk.Files.Count) { Add-Fail 2 'ticket has no Files field' }
 $title = ''
-$m = [regex]::Match($text, '(?m)^#\s+CV-\S+\s*[—–-]+\s*(.+?)\s*$')
-if ($m.Success) { $title = $m.Groups[1].Value } else { Add-Fail 2 'no "# CV-KEY — title" heading in the ticket' }
+$m = [regex]::Match($text, '(?m)^#\s+CV-\S+\s*[\u2014\u2013-]+\s*(.+?)\s*$')
+if ($m.Success) { $title = $m.Groups[1].Value } else { Add-Fail 2 ('no "# CV-KEY ' + [char]0x2014 + ' title" heading in the ticket') }
 if ($failed.Count) { Stop-Gates }
 Write-Host '-- gate 2 ok: all criteria ticked, Status Done'
 
@@ -273,8 +273,11 @@ if ($DryRun) {
 # ponytail: add -A with a path stages deletions too; only allowed paths are named.
 Invoke-Git add -A -- @changed
 if ($LASTEXITCODE) { Write-Host 'git add failed'; exit 1 }
+$env:PAR_APPROVED = '1'   # the writer-guard Git hooks (install-hooks.ps1) let this one commit through
 Invoke-Git commit -q -m $msg
-if ($LASTEXITCODE) { Write-Host 'git commit failed'; exit 1 }
+$commitCode = $LASTEXITCODE
+$env:PAR_APPROVED = $null
+if ($commitCode) { Write-Host "git commit failed (exit $commitCode)"; exit 1 }
 Write-Host "DONE: committed '$msg' ($((Invoke-Git rev-parse --short HEAD)))"
 
 # ledger: the main checkout holds .par/ (the worktree has its own copy that nobody reads)

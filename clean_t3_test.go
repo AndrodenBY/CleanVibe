@@ -27,8 +27,8 @@ func clSandbox(t *testing.T) (local, roam string) {
 	local, roam = filepath.Join(root, "Local"), filepath.Join(root, "Roaming")
 	os.MkdirAll(local, 0o755)
 	os.MkdirAll(roam, 0o755)
-	t.Setenv("LOCALAPPDATA", local)
-	t.Setenv("APPDATA", roam)
+	clSetenv(t, "LOCALAPPDATA", local)
+	clSetenv(t, "APPDATA", roam)
 	return
 }
 
@@ -129,6 +129,7 @@ func TestClean_T5_ExitCodeOnBadFlag(t *testing.T) {
 	for _, c := range []struct{ cmd, args string }{
 		{"clean", "--bogus"}, {"clean", "--YES"}, {"clean", "--yes --nope"}, {"scan", "--bogus"},
 		{"scan", "--yes"}, {"scan", "--all"}, {"scan", "--recycle"}, {"scan", "--verbose"},
+		{"clean", "--recycle --yes"}, {"clean", "--recycle"},
 	} {
 		c := c
 		neg(t, fmt.Sprintf("%s %s => exit code 2, usage printed, no work done", c.cmd, c.args), func(t *testing.T) {
@@ -337,8 +338,30 @@ func TestClean_T5_Render(t *testing.T) {
 	pos(t, "--verbose => paths listed", func(t *testing.T) {
 		has(t, render(rep, clFlagSet{verbose: true}), `C:\p1`, `C:\p2`)
 	})
-	pos(t, "--recycle dry run => 'would recycle'", func(t *testing.T) {
-		has(t, render(rep, clFlagSet{recycle: true}), "would recycle")
+	// mixed: one rule item (always deleted) and one detected item (recycled with --recycle)
+	det := &clItem{Name: `C:\d\Cache`, Kind: "detected", clStats: clStats{Size: 1024, Files: 1}}
+	mixed := clReport{DryRun: true, Items: []*clItem{full, det}}
+	mixed.Totals.Bytes, mixed.Totals.Recycled, mixed.Totals.Files = 3072, 1024, 4
+	pos(t, "--recycle dry run => rule item 'would free', detected item 'would recycle', split total", func(t *testing.T) {
+		out := render(mixed, clFlagSet{all: true, recycle: true})
+		has(t, out, "Total: would free 2.0 KB (deleted permanently) and would recycle 1.0 KB in 4 files.")
+		if !regexp.MustCompile(`(?m)^would free +2\.0 KB .*Full`).MatchString(out) || !regexp.MustCompile(`(?m)^would recycle +1\.0 KB .*Cache`).MatchString(out) {
+			t.Error(out)
+		}
+	})
+	pos(t, "--recycle real run => 'freed' for rule item, 'recycled' for detected item, split total", func(t *testing.T) {
+		m := mixed
+		m.DryRun = false
+		out := render(m, clFlagSet{yes: true, all: true, recycle: true})
+		has(t, out, "Total: freed 2.0 KB (deleted permanently) and recycled 1.0 KB in 4 files.")
+		if !regexp.MustCompile(`(?m)^freed +2\.0 KB .*Full`).MatchString(out) || !regexp.MustCompile(`(?m)^recycled +1\.0 KB .*Cache`).MatchString(out) {
+			t.Error(out)
+		}
+	})
+	neg(t, "--recycle, rule items only => no 'recycle' word anywhere", func(t *testing.T) {
+		if out := render(rep, clFlagSet{all: true, recycle: true}); strings.Contains(out, "recycle") {
+			t.Error(out)
+		}
 	})
 	real := rep
 	real.DryRun = false
@@ -348,9 +371,6 @@ func TestClean_T5_Render(t *testing.T) {
 		if strings.Contains(out, "Dry run") || strings.Contains(out, "would free") {
 			t.Error(out)
 		}
-	})
-	pos(t, "real run with --recycle => 'recycled'", func(t *testing.T) {
-		has(t, render(real, clFlagSet{yes: true, recycle: true}), "recycled")
 	})
 	neg(t, "empty item (size 0, nothing counted) => not printed", func(t *testing.T) {
 		if strings.Contains(render(rep, clFlagSet{}), "Nothing here") {
@@ -569,6 +589,44 @@ func TestClean_T8_Recycle(t *testing.T) {
 			t.Errorf("calls=%v", *calls)
 		}
 	})
+	neg(t, "clean --recycle without --all => exit 2 with the reason, nothing done", func(t *testing.T) {
+		code, out := clChild(t, "clean", "--recycle --yes")
+		if code != 2 || !strings.Contains(out, "--recycle applies only to detected folders (add --all") {
+			t.Errorf("code=%d out=%s", code, out)
+		}
+	})
+	pos(t, "--all --recycle --yes --json => totals.recycled_bytes added, bytes still the full total", func(t *testing.T) {
+		clFakeRecycle(t, nil)
+		detectedTree(t)
+		var buf bytes.Buffer
+		clCleanWith(&buf, clFlagSet{yes: true, all: true, recycle: true, json: true}, nil, clEnv{Elevated: true})
+		var r struct {
+			Totals struct {
+				Bytes    int64 `json:"bytes"`
+				Recycled int64 `json:"recycled_bytes"`
+			} `json:"totals"`
+		}
+		if err := json.Unmarshal(buf.Bytes(), &r); err != nil || r.Totals.Bytes != 5 || r.Totals.Recycled != 5 {
+			t.Errorf("err=%v %+v\n%s", err, r, buf.String())
+		}
+	})
+	neg(t, "detected folder of a running app => skipped with reason, files intact", func(t *testing.T) {
+		calls := clFakeRecycle(t, nil)
+		_, f := detectedTree(t)
+		old := clOwnerExesFn
+		clOwnerExesFn = func(p string) []string {
+			if strings.EqualFold(p, filepath.Dir(f)) {
+				return []string{"cvtest-owner.exe"}
+			}
+			return nil
+		}
+		t.Cleanup(func() { clOwnerExesFn = old })
+		var buf bytes.Buffer
+		clCleanWith(&buf, clFlagSet{yes: true, all: true, recycle: true}, nil, clEnv{Elevated: true, Running: map[string]bool{"cvtest-owner.exe": true}})
+		if len(*calls) != 0 || !clExists(f) || !strings.Contains(buf.String(), "cvtest-owner.exe is running") {
+			t.Errorf("calls=%v\n%s", *calls, buf.String())
+		}
+	})
 	neg(t, "dry run with --all --recycle => recycler not called, 'would recycle'", func(t *testing.T) {
 		calls := clFakeRecycle(t, nil)
 		detectedTree(t)
@@ -752,8 +810,8 @@ func TestScan_T1_Detected(t *testing.T) {
 		}
 	})
 	neg(t, "LOCALAPPDATA and APPDATA unset => nothing found, current folder is not walked", func(t *testing.T) {
-		t.Setenv("LOCALAPPDATA", "")
-		t.Setenv("APPDATA", "")
+		clSetenv(t, "LOCALAPPDATA", "")
+		clSetenv(t, "APPDATA", "")
 		wd, _ := os.Getwd()
 		os.Chdir(t.TempDir())
 		defer os.Chdir(wd)

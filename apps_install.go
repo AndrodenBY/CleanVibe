@@ -20,6 +20,7 @@ type appInfo struct {
 	Name, Publisher, Dir, Source string
 	InstallDate                  string // raw registry InstallDate (YYYYMMDD), may be empty or malformed
 	Size                         int64
+	MSI                          bool     // uninstall key has WindowsInstaller=1 (CV-APPS-15)
 	Exes                         []string // exe base names, filled lazily for the owner map
 	Related                      []related
 }
@@ -254,7 +255,7 @@ func registryApps(sc scope) (res []appInfo) {
 			continue
 		}
 		seen[strings.ToLower(d)] = true
-		res = append(res, appInfo{Name: e.Name, Publisher: e.Publisher, Dir: d, Source: s, InstallDate: e.InstallDate})
+		res = append(res, appInfo{Name: e.Name, Publisher: e.Publisher, Dir: d, Source: s, InstallDate: e.InstallDate, MSI: e.MSI})
 	}
 	return
 }

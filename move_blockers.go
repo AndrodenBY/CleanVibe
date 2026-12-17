@@ -15,7 +15,8 @@ import (
 // lives on another drive (boot-time drivers and services start before the junction target
 // is usable, AppX packages are bound to their path, anti-cheat refuses redirected paths).
 
-// forceMove is set by `move --force`: blockers print as warnings and the move goes on.
+// forceMove is set by `move --force`: soft blockers print as warnings and the move goes on.
+// Hard blockers (boot/system services) still refuse.
 var forceMove bool
 
 // svcEntry is one service as read from the registry: Start 0=boot 1=system 2=auto 3=manual 4=disabled.
@@ -38,8 +39,24 @@ func moveBlockers(dir string) []string {
 	return blockersOf(dir, listFilesFn(dir), listServicesFn())
 }
 
-// blockersOf is the pure rule set. files are paths relative to dir; a folder ends with `\`.
-func blockersOf(dir string, files []string, svcs []svcEntry) (out []string) {
+// blockersOf is the pure rule set, hard blockers first. files are paths relative to dir; a folder ends with `\`.
+func blockersOf(dir string, files []string, svcs []svcEntry) []string {
+	return append(hardBlockersOf(dir, svcs), softBlockersOf(dir, files, svcs)...)
+}
+
+// hardBlockersOf lists boot (0) and system (1) services with their image under dir.
+// Early boot cannot follow a junction to another volume, so --force cannot override these.
+func hardBlockersOf(dir string, svcs []svcEntry) (out []string) {
+	for _, s := range svcs {
+		if s.Start <= 1 && s.ImagePath != "" && underOrEq(imagePathExe(s.ImagePath), dir) {
+			out = append(out, fmt.Sprintf("service %s starts at boot (Start=%d) from %s, even if stopped now", s.Name, s.Start, imagePathExe(s.ImagePath)))
+		}
+	}
+	return
+}
+
+// softBlockersOf lists the blockers --force can override.
+func softBlockersOf(dir string, files []string, svcs []svcEntry) (out []string) {
 	for _, f := range files {
 		isDir := strings.HasSuffix(f, `\`)
 		base := strings.ToLower(filepath.Base(strings.TrimSuffix(f, `\`)))
@@ -58,16 +75,21 @@ func blockersOf(dir string, files []string, svcs []svcEntry) (out []string) {
 		}
 	}
 	for _, s := range svcs {
-		if s.Start <= 2 && s.ImagePath != "" && underOrEq(imagePathExe(s.ImagePath), dir) {
-			out = append(out, fmt.Sprintf("service %s starts at boot/automatically (Start=%d) from %s, even if stopped now", s.Name, s.Start, imagePathExe(s.ImagePath)))
+		if s.Start == 2 && s.ImagePath != "" && underOrEq(imagePathExe(s.ImagePath), dir) {
+			out = append(out, fmt.Sprintf("service %s starts automatically (Start=2) from %s, even if stopped now", s.Name, imagePathExe(s.ImagePath)))
 		}
 	}
 	return
 }
 
-// checkMoveable refuses when blockers exist, unless forceMove: then it prints them as warnings.
+// checkMoveable always refuses hard blockers. It refuses soft blockers unless forceMove:
+// then it prints them as warnings.
 func checkMoveable(dir string) error {
-	b := moveBlockers(dir)
+	svcs := listServicesFn()
+	if h := hardBlockersOf(dir, svcs); len(h) > 0 {
+		return fmt.Errorf("this folder cannot be moved:\n  %s\n--force cannot override this: Windows loads the service before it can follow a junction to another drive", strings.Join(h, "\n  "))
+	}
+	b := softBlockersOf(dir, listFilesFn(dir), svcs)
 	if len(b) == 0 {
 		return nil
 	}

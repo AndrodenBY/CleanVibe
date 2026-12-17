@@ -223,11 +223,16 @@ func corralDo(root, into string, cl corralCluster, yes bool, w io.Writer) error 
 	crashAt("corral-journaled")
 	if err := doRenames(rec); err != nil {
 		fmt.Fprintf(w, "failed: %v\nrolling back\n", err)
+		held := "" // CV-CORRAL-4: ask Restart Manager about the failed item only, before it goes back
+		var le *os.LinkError
+		if errors.As(err, &le) {
+			held = lockHoldersOf([]string{le.Old})
+		}
 		if rerr := revertCorral(rec); rerr != nil {
-			return fmt.Errorf("%w (rollback incomplete, run cleanvibe undo: %v)", err, rerr)
+			return fmt.Errorf("%w (rollback incomplete, run cleanvibe undo: %v)%s", err, rerr, held)
 		}
 		rec.set(stRolledBack)
-		return fmt.Errorf("%w (nothing was moved)", err)
+		return fmt.Errorf("%w (nothing was moved)%s", err, held)
 	}
 	rec.set(stDone)
 	fmt.Fprintf(w, "done. %d item(s) are in %s. Undo: cleanvibe corral --undo %s\n", len(rec.Items), target, rec.ID)

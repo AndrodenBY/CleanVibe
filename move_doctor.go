@@ -3,10 +3,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 
@@ -22,6 +24,7 @@ const (
 	dgElsewhere  = "JUNCTION_ELSEWHERE"   // source is a junction to another place
 	dgSrcMissing = "SOURCE_MISSING"       // nothing at the source path
 	dgLeftover   = "LEFTOVER_OLD"         // .cleanvibe-old backup still on disk
+	dgKept       = "KEPT_BACKUP"          // backup kept on purpose with move --keep-backup; not a problem
 	dgUnfinished = "UNFINISHED"           // record is not final
 	dgCorral     = "CORRAL_ITEMS"         // corral items are missing or moved
 )
@@ -80,8 +83,11 @@ func diagnose(r record) []finding {
 	case !exists(r.Src):
 		add(dgSrcMissing, "%s: nothing at the source path (target %s)", r.Src, r.Dst)
 	case !isJ && exists(r.Dst):
-		add(dgClobbered, "%s: junction was replaced by a real folder (%s); the copy at %s is %s. Keep one, then remove the other by hand (undo refuses to overwrite)",
-			r.Src, human(dirSize(r.Src)), r.Dst, human(dirSize(r.Dst)))
+		add(dgClobbered, "%s: junction was replaced by a real folder (%s); the copy at %s is %s. Keep one with cleanvibe doctor --resolve %s --keep-c|--re-move (undo refuses to overwrite)",
+			r.Src, human(dirSize(r.Src)), r.Dst, human(dirSize(r.Dst)), r.Src)
+	case !isJ && exists(r.Dst+staleSuffix):
+		add(dgDangling, "%s: is a real folder and the target %s is missing; an interrupted doctor --resolve --re-move left %s, rename it back to %s",
+			r.Src, r.Dst, r.Dst+staleSuffix, r.Dst)
 	case !isJ:
 		add(dgDangling, "%s: is a real folder and the target %s is missing", r.Src, r.Dst)
 	case !strings.EqualFold(filepath.Clean(tgt), filepath.Clean(r.Dst)):
@@ -90,7 +96,11 @@ func diagnose(r record) []finding {
 		add(dgDangling, "%s: junction target %s is missing", r.Src, r.Dst)
 	}
 	if r.Old != "" && exists(r.Old) {
-		fs = append(fs, finding{Kind: dgLeftover, Msg: fmt.Sprintf("%s: leftover backup %s (%s)", r.Src, r.Old, human(dirSize(r.Old))), purge: r.Old})
+		if r.KeepBackup {
+			fs = append(fs, finding{Kind: dgKept, Msg: fmt.Sprintf("%s: kept backup %s (%s), remove with doctor --purge-old --yes", r.Src, r.Old, human(dirSize(r.Old))), purge: r.Old})
+		} else {
+			fs = append(fs, finding{Kind: dgLeftover, Msg: fmt.Sprintf("%s: leftover backup %s (%s)", r.Src, r.Old, human(dirSize(r.Old))), purge: r.Old})
+		}
 	}
 	return fs
 }
@@ -121,19 +131,42 @@ func diagnoseCorrals(rs []corralRecord) []finding {
 
 func isOldFolder(p string) bool { return strings.HasSuffix(strings.ToLower(p), ".cleanvibe-old") }
 
-// doctor audits moves.json and corrals.json. It reports only; exit code 1 (via error) on any finding.
+// doctor audits moves.json and corrals.json. It reports only; exit code 1 (via error) on any finding except KEPT_BACKUP.
 // --purge-old lists leftover .cleanvibe-old folders of done records; with --yes it also removes them.
 func doctor(args []string) error {
-	var purge, yes bool
-	for _, a := range args {
-		switch a {
+	const use = "usage: cleanvibe doctor [--purge-old [--yes]] | --resolve <src> --keep-c|--re-move [--force] [--yes]"
+	var purge, yes, force, keepC, reMove bool
+	resolve := ""
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
 		case "--purge-old":
 			purge = true
 		case "--yes":
 			yes = true
+		case "--force":
+			force = true
+		case "--keep-c":
+			keepC = true
+		case "--re-move":
+			reMove = true
+		case "--resolve":
+			if i+1 == len(args) || args[i+1] == "" {
+				return errors.New(use)
+			}
+			i++
+			resolve = args[i]
 		default:
-			return fmt.Errorf("usage: cleanvibe doctor [--purge-old [--yes]]")
+			return errors.New(use)
 		}
+	}
+	if resolve != "" {
+		if purge || keepC == reMove {
+			return errors.New(use)
+		}
+		return resolveClobbered(resolve, reMove, force, yes)
+	}
+	if force || keepC || reMove {
+		return errors.New(use)
 	}
 	if yes && !purge {
 		return fmt.Errorf("--yes needs --purge-old")
@@ -160,7 +193,7 @@ func doctor(args []string) error {
 	var all []finding
 	for _, r := range rs {
 		fs := diagnose(r)
-		if r.State == stDone && len(fs) == 0 {
+		if r.State == stDone && (len(fs) == 0 || len(fs) == 1 && fs[0].Kind == dgKept) {
 			fmt.Printf("OK  %s -> %s\n", r.Src, r.Dst)
 		}
 		all = append(all, fs...)
@@ -169,6 +202,9 @@ func doctor(args []string) error {
 	var bad int
 	for _, f := range all {
 		fmt.Printf("%s  %s\n", f.Kind, f.Msg)
+		if f.Kind == dgKept {
+			continue // the user asked to keep it
+		}
 		if f.Kind == dgLeftover && purge && isOldFolder(f.purge) && yes {
 			continue // counted below, after the removal
 		}
@@ -202,4 +238,136 @@ func doctor(args []string) error {
 		return fmt.Errorf("doctor found %d problem(s)", bad)
 	}
 	return nil
+}
+
+// staleSuffix names the old target copy while doctor --resolve --re-move runs.
+const staleSuffix = ".cleanvibe-stale"
+
+// resolveClobbered fixes one done record whose diagnosis is CLOBBERED_BY_UPDATER (CV-MOVE-23).
+// --keep-c removes <dst>. --re-move moves the real folder at <src> again over a fresh <dst>.
+// Either way the old record is retired. Without yes it prints the plan only and takes no lock.
+func resolveClobbered(path string, reMove, force, yes bool) error {
+	if yes {
+		unlock, err := acquireLock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+	src, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	rs, err := loadJournal()
+	if err != nil {
+		return err
+	}
+	var r *record
+	for i := range rs {
+		if rs[i].State == stDone && strings.EqualFold(rs[i].Src, src) {
+			r = &rs[i] // newest wins
+		}
+	}
+	if r == nil {
+		return fmt.Errorf("no finished move recorded for %s", src)
+	}
+	var kinds []string
+	for _, f := range diagnose(*r) {
+		if f.Kind != dgKept && f.Kind != dgLeftover {
+			kinds = append(kinds, f.Kind)
+		}
+	}
+	if len(kinds) != 1 || kinds[0] != dgClobbered {
+		d := dgOK
+		if len(kinds) > 0 {
+			d = strings.Join(kinds, ",")
+		}
+		return fmt.Errorf("%s: diagnosis is %s, not %s; nothing was changed", r.Src, d, dgClobbered)
+	}
+	if u := onlyIn(r.Dst, r.Src); len(u) > 0 {
+		list, more := u, ""
+		if len(u) > 20 {
+			list, more = u[:20], fmt.Sprintf("\n  ... and %d more", len(u)-20)
+		}
+		msg := fmt.Sprintf("%d file(s) exist only in %s:\n  %s%s", len(u), r.Dst, strings.Join(list, "\n  "), more)
+		if !force {
+			return fmt.Errorf("%s\nnothing was changed; copy what you need to %s, or add --force to lose them", msg, r.Src)
+		}
+		fmt.Println("warning (--force):", msg)
+	}
+	stale := r.Dst + staleSuffix
+	if reMove {
+		if exists(stale) {
+			return fmt.Errorf("%s already exists (an earlier --re-move?); nothing was changed", stale)
+		}
+		if old := r.Src + ".cleanvibe-old"; exists(old) { // the new move needs this name for its backup
+			return fmt.Errorf("backup %s exists, remove it first (cleanvibe doctor --purge-old --yes); nothing was changed", old)
+		}
+		fmt.Printf("plan: rename %s -> %s, move %s -> %s again, then remove %s (renamed back if the move fails); the old record becomes retired\n",
+			r.Dst, stale, r.Src, r.Dst, stale)
+	} else {
+		fmt.Printf("plan: keep %s (%s), remove %s (%s), the record becomes retired\n", r.Src, human(dirSize(r.Src)), r.Dst, human(dirSize(r.Dst)))
+		if r.Old != "" && exists(r.Old) {
+			fmt.Printf("note: backup %s stays and doctor stops tracking it; remove it by hand if you do not need it\n", r.Old)
+		}
+	}
+	if !yes {
+		fmt.Println("nothing was changed (add --yes)")
+		return nil
+	}
+	for _, w := range regRestore(r) { // InstallLocation back to <src>, where the app lives now
+		fmt.Println("warning: could not restore registry (run as admin):", w)
+	}
+	if !reMove {
+		if err := os.RemoveAll(r.Dst); err != nil {
+			return fmt.Errorf("could not fully remove %s, the record stays done, run it again: %w", r.Dst, err)
+		}
+		r.retire("clobbered-kept-c")
+		fmt.Printf("resolved. %s stays a real folder, %s was removed\n", r.Src, r.Dst)
+		return nil
+	}
+	if err := os.Rename(r.Dst, stale); err != nil {
+		return fmt.Errorf("cannot rename %s, nothing was changed: %w", r.Dst, err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := moveCtx(ctx, r.Src, r.Dst); err != nil {
+		if rerr := os.Rename(stale, r.Dst); rerr != nil {
+			return fmt.Errorf("%w; could not rename %s back to %s (do it by hand): %v", err, stale, r.Dst, rerr)
+		}
+		return fmt.Errorf("%w; %s is back, the old record stays done", err, r.Dst)
+	}
+	if err := os.RemoveAll(stale); err != nil {
+		fmt.Printf("warning: %s was not fully removed: %v\n", stale, err)
+	}
+	r.retire("clobbered-re-moved")
+	fmt.Printf("resolved. the old record of %s is retired\n", r.Src)
+	return nil
+}
+
+// onlyIn lists the files under a that b lacks, as relative paths (case ignored). Files under cache, logs,
+// temp or crashpad folders and *.log files are left out: an app makes them again.
+func onlyIn(a, b string) (out []string) {
+	have := map[string]bool{}
+	for _, f := range listFiles(b) {
+		have[strings.ToLower(f)] = true
+	}
+	for _, f := range listFiles(a) {
+		if strings.HasSuffix(f, `\`) || have[strings.ToLower(f)] || disposable(f) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return
+}
+
+func disposable(rel string) bool {
+	parts := strings.Split(strings.ToLower(rel), `\`)
+	for _, p := range parts[:len(parts)-1] {
+		switch p {
+		case "cache", "logs", "temp", "crashpad":
+			return true
+		}
+	}
+	return strings.HasSuffix(parts[len(parts)-1], ".log")
 }

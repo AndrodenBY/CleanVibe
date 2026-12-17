@@ -275,3 +275,48 @@ func TestCorral_NeedsScanFlag(t *testing.T) {
 		t.Error("--yes does not exist yet")
 	}
 }
+
+// CV-CORRAL-4 AC1: a container root claimed by one entry (InstallLocation = root) is scanned when a
+// subfolder is an app of its own. The entry names the loose items, the app folder stays out.
+func TestCorral_OwnedContainerRootReportsSpill(t *testing.T) {
+	root := t.TempDir()
+	ttouch(t, filepath.Join(root, "Blender", "blender.exe"))
+	ttouch(t, filepath.Join(root, "app.exe"))
+	ttouch(t, filepath.Join(root, "unins000.exe"))
+	tmkdir(t, root, "locales")
+	corralEnv(t, []rawEntry{{Name: "SpilledApp", InstallLocation: root}}, nil)
+	cl, err := scanRoot(root)
+	if err != nil || len(cl) != 1 {
+		t.Fatalf("got %+v err %v", cl, err)
+	}
+	var names []string
+	for _, it := range cl[0].Items {
+		names = append(names, it.Name)
+	}
+	if j := strings.Join(names, ","); cl[0].Name != "SpilledApp" || j != `app.exe,locales\,unins000.exe` {
+		t.Errorf("cluster %q items %s", cl[0].Name, j)
+	}
+	if !strings.Contains(strings.Join(cl[0].Reasons, "|"), "registry entry SpilledApp claims the root") || cl[0].Score < 3 {
+		t.Errorf("score %d reasons %v", cl[0].Score, cl[0].Reasons)
+	}
+	var b bytes.Buffer
+	corralRootsFn = func(io.Writer) []string { return []string{root} }
+	t.Cleanup(func() { corralRootsFn = corralRoots })
+	if err := corralCmd([]string{"--scan"}, &b); err != nil || !strings.Contains(b.String(), "SpilledApp: 3 item(s)") {
+		t.Errorf("out %q err %v", b.String(), err)
+	}
+}
+
+// CV-CORRAL-4 AC2: an owned root with subfolders but none immune (msys64: usr, etc) is still skipped.
+func TestCorral_OwnedRootWithoutAppFolderIsSkipped(t *testing.T) {
+	root := t.TempDir()
+	for _, n := range []string{"msys2.exe", "mingw64.exe", "uninstall.exe"} {
+		ttouch(t, filepath.Join(root, n))
+	}
+	ttouch(t, filepath.Join(root, "usr", "bin", "bash.exe"))
+	tmkdir(t, root, "etc")
+	corralEnv(t, []rawEntry{{Name: "MSYS2", InstallLocation: root}}, nil)
+	if cl, err := scanRoot(root); err != nil || len(cl) != 0 {
+		t.Errorf("got %+v err %v", cl, err)
+	}
+}

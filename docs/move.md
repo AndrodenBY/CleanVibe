@@ -1,7 +1,7 @@
 # How `move` works
 
 ```text
-cleanvibe move <appdir> <newdir>
+cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--] <appdir> <newdir>
 cleanvibe undo [<appdir>]
 ```
 
@@ -15,8 +15,20 @@ cleanvibe undo [<appdir>]
 4. Path rules refuse: a drive root, `%WINDIR%`, `C:\Program Files\WindowsApps`, `Program Files`, `Program Files (x86)`, `ProgramData` or `C:\Users` themselves, a target inside the source, a source inside the target, a target that has no drive letter (for example a network path). CleanVibe first resolves both paths to their real form (8.3 short names, `\\?\` prefix and junctions in a parent folder), so `C:\PROGRA~1` is refused like `C:\Program Files`. If a path cannot be resolved (access denied), the move is refused. A system path as typed is refused even when it cannot be resolved.
 5. The target drive must be a local fixed drive. "Same drive" means the same volume: a target under a mount-point folder of another volume uses the copy path and its free-space check.
 5a. The target volume must be NTFS (checked with `GetVolumeInformation` on the target volume root, case-insensitive). `exFAT`, `FAT32` and `ReFS` are refused with `NTFS required, got <name>`: robocopy `/COPY:DATS` needs NTFS security descriptors and the junction needs reparse points. If the query fails (unplugged drive), the move is refused with the Windows error. Nothing is copied, created or journaled. There is no extra rule for non-admin moves from `Program Files`: Windows ACLs decide.
-6. Moveability blockers (CV-MOVE-13, read-only, also when nothing runs). The move is refused, and each reason is named, when the folder holds: a `.sys` file; `AppxManifest.xml` or `AppxBlockMap.xml`; a folder or `.exe` named like EasyAntiCheat, BattlEye or Vanguard; or when a service with `Start` 0-2 (boot, system, auto) has its `ImagePath` inside it, even if stopped. A manual-start (3) or disabled (4) service is no blocker. `move --force` prints each blocker as a warning and moves anyway. Not checked: the "target parent writable by non-admin" warning of the ticket (dropped, see audit plan Q3).
+6. Moveability blockers (CV-MOVE-13, read-only, also when nothing runs). The move is refused, and each reason is named, when the folder holds: a `.sys` file; `AppxManifest.xml` or `AppxBlockMap.xml`; a folder or `.exe` named like EasyAntiCheat, BattlEye or Vanguard; or when a service with `Start` 0-2 (boot, system, auto) has its `ImagePath` inside it, even if stopped. A manual-start (3) or disabled (4) service is no blocker. `move --force` prints each blocker as a warning and moves anyway, with one exception: a boot (0) or system (1) service with its `ImagePath` inside the folder always refuses, because early boot cannot follow a junction to another drive. The driver `ImagePath` forms `\SystemRoot\...`, `System32\drivers\...` (relative to the Windows folder), `\??\D:\...` and quoted paths map to the real path. Not checked: the "target parent writable by non-admin" warning of the ticket (dropped, see audit plan Q3).
 7. No program may run from the source folder. CleanVibe checks running processes (exe and loaded modules) and running services whose `ImagePath` is inside it. It lists the blockers and stops.
+
+## Flags and dry run
+
+The flags `--dry-run`, `--force`, `--update-registry` and `--keep-backup` can go before, between or after the two paths. `--` ends the flags: every argument after it is a path. Before `--`, an argument that starts with `-` and is no known flag stops the command with "unknown flag" (exit 2). A wrong number of paths prints the usage (exit 2).
+
+`move --dry-run` runs the read-only checks and prints the plan. It does not take the lock, does not repair unfinished moves, does not probe the rename and writes no journal record. It copies, renames and links nothing. It:
+
+1. Warns "unfinished move records exist, a real run would recover them first" when the journal holds a record that is not final.
+2. Runs checks 2 to 7 above. A refusal prints the same message as a real run and exits 1.
+3. Prints the Restart Manager lock holders of the source (read only), or "lock holders: none found".
+4. Prints the mode: rename on the same drive, copy otherwise. For a copy it prints the hard-link extra and the space needed, and checks the free space.
+5. Prints the four planned steps with the paths, then exits 0.
 
 ## Same drive
 
@@ -49,7 +61,7 @@ Robocopy exit codes 0 to 3 count as success (nothing copied, files copied, extra
 
 File: `%LOCALAPPDATA%\cleanvibe\moves.json`. If `CLEANVIBE_HOME` is set, the file is `%CLEANVIBE_HOME%\moves.json`. Each move is one record with source, target, backup path, state, process id, time and saved registry values. It is written by one shared helper, `WriteJSONAtomic` (also used for `corrals.json` later): a unique temp file in the same folder, `Sync`, then `MoveFileEx` with `REPLACE_EXISTING|WRITE_THROUGH`. If an antivirus scan holds the file, the replace is tried 5 times over about 150 ms (on access denied or sharing violation). On failure the old file stays and the temp file is removed. Before each replace, a valid current file is copied to `moves.json.bak`. If `moves.json` is empty or damaged and the `.bak` is valid, CleanVibe prints a warning and uses the `.bak`. If both are damaged, `move` and `undo` stop with a clear message and change neither file. Stale temp files (older than one minute) are removed at the next write and are never read as the journal. If CleanVibe cannot write the journal before the move, the move does not start.
 
-States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`. The last three are final.
+States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`. The last three are final. A record retired by `doctor --resolve` is stored as `undone` with a `retired` reason (see Doctor).
 
 ## Failures and recovery
 
@@ -118,13 +130,29 @@ By default the `.cleanvibe-old` backup is removed once the junction exists, beca
 | `OK` | Junction points to the target and the target exists. |
 | `TARGET_OFFLINE` | The drive of the target is not present (for example an unplugged disk). Checked first, so it is never reported as dangling. |
 | `DANGLING_JUNCTION` | The target folder is gone and its drive is online. |
-| `CLOBBERED_BY_UPDATER` | An updater replaced the junction with a real folder and the target copy still exists. Both sizes print. `undo` refuses to overwrite the newer folder. Keep one and remove the other by hand. |
+| `CLOBBERED_BY_UPDATER` | An updater replaced the junction with a real folder and the target copy still exists. Both sizes print. `undo` refuses to overwrite the newer folder. Fix it with `doctor --resolve` (below). |
 | `JUNCTION_ELSEWHERE` | The source is a junction to another place. |
 | `SOURCE_MISSING` | Nothing at the source path. |
 | `LEFTOVER_OLD` | A `.cleanvibe-old` backup of a `done` move is still on disk. |
+| `KEPT_BACKUP` | A backup kept on purpose with `move --keep-backup`. Its size prints. It is not a problem: doctor still prints `OK` for the record and exits 0. Remove it with `doctor --purge-old --yes`. |
 | `UNFINISHED` | A record is not final. Run `cleanvibe undo`. |
 | `CORRAL_ITEMS` | Items of a `done` corral are missing at the new path (or moved back). The item list prints. Nothing is changed. |
 
 A damaged `moves.json` or `corrals.json` stops doctor with a message and exit 1. It does not use the `.bak` and changes nothing.
 
 `--purge-old` lists leftover `.cleanvibe-old` folders. Without `--yes` it only prints "would remove". With `--yes` it takes the lock and removes them, but only for records in state `done`. A backup of an unfinished record is kept. `clean --reclaim` is unchanged.
+
+### Resolve CLOBBERED_BY_UPDATER
+
+`cleanvibe doctor --resolve <appdir> --keep-c|--re-move [--force] [--yes]` acts on the newest `done` record of `<appdir>`, and only when its diagnosis is `CLOBBERED_BY_UPDATER`. Any other diagnosis refuses and prints it. Without `--yes` it prints the plan and changes nothing. With `--yes` it takes the lock.
+
+First it lists the files that exist only in the target copy (relative paths, case ignored). Files under `cache`, `logs`, `temp` or `crashpad` folders and `*.log` files do not count. If others remain, it refuses, prints up to 20 of them and changes nothing. `--force` goes on and loses them.
+
+- `--keep-c`: removes the target copy. The record becomes `retired` (reason `clobbered-kept-c`). A kept `.cleanvibe-old` backup stays on disk and is no longer tracked.
+- `--re-move`: renames the target to `<target>.cleanvibe-stale`, then runs a normal move of `<appdir>` to the target. On success it removes the stale folder and the old record becomes `retired` (reason `clobbered-re-moved`). The new move has its own record. On failure it renames the stale folder back and the old record stays `done`. It refuses when `<target>.cleanvibe-stale` or `<appdir>.cleanvibe-old` already exists.
+
+Both modes first set `InstallLocation` back from the target to `<appdir>` (as `undo` does), because the app lives at `<appdir>` again.
+
+A retired record is stored as state `undone` with a `retired` field, so a CleanVibe version without `retired` also reads it as final. `undo` lists it as `retired`. `doctor` skips it, like `undone`.
+
+If a `--re-move` stops half way (crash, power loss), recovery rolls the new move back and `doctor` reports `DANGLING_JUNCTION` with the name of the `.cleanvibe-stale` folder to rename back.

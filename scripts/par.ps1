@@ -42,11 +42,22 @@ function Invoke-SelfTest {
         $psExe = (Get-Process -Id $PID).Path
         & $psExe -NoProfile -File $self zzz-unknown *> $null
         Check 'dispatcher exits non-zero on unknown name' ($LASTEXITCODE -ne 0)
+        Check 'tick is a command' ((Get-ParCommands $dir) -contains 'tick')
+
+        # Windows PowerShell 5.1 reads BOM-less files as ANSI: every par script must parse there (keep them ASCII).
+        $ps51 = Get-Command powershell.exe -ErrorAction SilentlyContinue
+        if (-not $ps51) { Write-Host 'skip PS 5.1 parse check: powershell.exe not found' } else {
+            $files = @($self) + @(Get-ChildItem -LiteralPath $dir -Filter '*.ps1' | ForEach-Object { $_.FullName })
+            $parse = { foreach ($f in $args) { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); foreach ($x in $e) { "$f($($x.Extent.StartLineNumber)): $($x.Message)" } } }
+            $errs = @(& $ps51.Source -NoProfile -Command $parse -args $files 2>&1)
+            $errs | ForEach-Object { Write-Host "  $_" }
+            Check 'all par scripts parse in PS 5.1' ($LASTEXITCODE -eq 0 -and $errs.Count -eq 0)
+        }
 
         # Get-TicketField / Read-Ticket
         $t = Join-Path $tmp 'CV-X-1.md'
         Set-Content $t @'
-# CV-X-1 — Demo
+# CV-X-1 - Demo
 
 | Field | Value |
 |---|---|
@@ -105,7 +116,8 @@ function Invoke-SelfTest {
     exit 0
 }
 
-if ($SelfTest) { Invoke-SelfTest }
+if ($SelfTest -and -not $Command) { Invoke-SelfTest }
+if ($SelfTest) { $Rest += '-SelfTest' }   # 'par.ps1 tick -SelfTest' runs tick's self-test, not this one
 
 $script = if ($Command) { Resolve-ParCommand $dir $Command }
 if (-not $script) {

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"syscall"
@@ -15,6 +16,9 @@ import (
 // recycleCapFn returns the Recycle Bin capacity and the bytes already used for one volume ("C:").
 // Tests replace it. An error means "unknown": the guard then refuses to recycle (fail closed).
 var recycleCapFn = recycleCapacity
+
+// errRecycleOff means the volume has "Delete files immediately" (NukeOnDelete) set: the shell would delete for good.
+var errRecycleOff = errors.New("the Recycle Bin is turned off")
 
 type recycleSkip struct {
 	path string
@@ -40,6 +44,8 @@ func recycleGuard(items []clBatched) (ok []clBatched, skipped []recycleSkip) {
 			vols[name] = v
 		}
 		switch {
+		case errors.Is(v.err, errRecycleOff):
+			skipped = append(skipped, recycleSkip{it.path, it.size, "the Recycle Bin is turned off on drive " + name + " (Delete files immediately); nothing was deleted"})
 		case v.err != nil:
 			skipped = append(skipped, recycleSkip{it.path, it.size, "cannot read the Recycle Bin capacity: " + v.err.Error()})
 		case it.size > v.cap:
@@ -61,7 +67,7 @@ var (
 const recycleKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\`
 
 // recycleCapacity reads the bin limit (registry MaxCapacity in MB, else Windows' default of 10% of the volume)
-// and the bytes in the bin (SHQueryRecycleBin). "Delete files immediately" (NukeOnDelete) gives capacity 0.
+// and the bytes in the bin (SHQueryRecycleBin). "Delete files immediately" (NukeOnDelete) gives errRecycleOff.
 func recycleCapacity(vol string) (capacity, used int64, err error) {
 	root := vol + `\`
 	guid, err := windows.UTF16PtrFromString(root)
@@ -83,7 +89,7 @@ func recycleCapacity(vol string) (capacity, used int64, err error) {
 	if k, e := registry.OpenKey(registry.CURRENT_USER, recycleKey+g, registry.QUERY_VALUE); e == nil {
 		defer k.Close()
 		if n, _, e := k.GetIntegerValue("NukeOnDelete"); e == nil && n == 1 {
-			return 0, 0, nil
+			return 0, 0, errRecycleOff
 		}
 		if mb, _, e := k.GetIntegerValue("MaxCapacity"); e == nil {
 			capacity = int64(mb) << 20

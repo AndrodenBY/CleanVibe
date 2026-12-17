@@ -81,8 +81,8 @@ func TestApps_ResolveCases(t *testing.T) {
 // CV-QA-7: was TestRegistryAppsFake.
 func TestApps_RegistryAppsFake(t *testing.T) { // P11, N5-N9, N13
 	root := t.TempDir()
-	t.Setenv("SystemDrive", filepath.VolumeName(root))
-	t.Setenv("WINDIR", filepath.Join(root, "Windows"))
+	clSetenv(t, "SystemDrive", filepath.VolumeName(root))
+	clSetenv(t, "WINDIR", filepath.Join(root, "Windows"))
 	a := tmkdir(t, root, "A")
 	b := tmkdir(t, root, "B")
 	c := tmkdir(t, root, "C")
@@ -114,6 +114,9 @@ func TestApps_RegistryAppsFake(t *testing.T) { // P11, N5-N9, N13
 	got := map[string]string{}
 	for _, x := range registryApps(defaultScope()) {
 		got[x.Name] = x.Source
+		if x.MSI != (x.Name == "Msi") { // CV-APPS-15: WindowsInstaller flag reaches appInfo
+			t.Errorf("%s: MSI = %v", x.Name, x.MSI)
+		}
 	}
 	want := map[string]string{"Reg": "registry", "Icon": "icon", "Msi": "msi"}
 	if len(got) != 3 {

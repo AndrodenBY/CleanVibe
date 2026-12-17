@@ -188,18 +188,17 @@ func scanRoot(root string) ([]corralCluster, error) {
 		return nil, err
 	}
 	owners, msi := ownerDirs()
-	rootKey := strings.ToLower(canonOrRaw(root))
-	if _, own := owners[rootKey]; own {
-		return nil, nil // the root is one app's own install folder (e.g. C:\msys64): its launchers and uninstaller are not a spill
-	}
+	rootOwner := owners[strings.ToLower(canonOrRaw(root))]
 
 	var items []spillItem
-	hasGeneric, hasUnins := false, false
+	hasGeneric, hasUnins, hasApp := false, false, false
 	for _, e := range ents {
 		p := filepath.Join(root, e.Name())
 		n := strings.ToLower(e.Name())
 		if e.IsDir() {
-			if genericDirs[n] && !immune(p, e.Name(), owners, msi) {
+			imm := immune(p, e.Name(), owners, msi)
+			hasApp = hasApp || imm
+			if genericDirs[n] && !imm {
 				hasGeneric = true
 				items = append(items, spillItem{Name: e.Name() + `\`, Created: createdAt(e)})
 			}
@@ -212,7 +211,11 @@ func scanRoot(root string) ([]corralCluster, error) {
 			items = append(items, spillItem{Name: e.Name(), Created: createdAt(e)})
 		}
 	}
-
+	if rootOwner != "" && !hasApp {
+		return nil, nil // the root is one app's own install folder (e.g. C:\msys64): its launchers and uninstaller are not a spill
+	}
+	// CV-CORRAL-4: an owned root that also holds other apps is a container (D:\Apps) whose installer
+	// wrote InstallLocation = root. The owner names the loose items.
 	// Group: MSI component, then root owner, then ProductName; the rest by creation time.
 	groups := map[string]*corralCluster{}
 	owner := map[string]string{} // group key -> signal
@@ -230,6 +233,8 @@ func scanRoot(root string) ([]corralCluster, error) {
 		p := strings.ToLower(canonOrRaw(filepath.Join(root, strings.TrimSuffix(it.Name, `\`))))
 		if a, ok := msi[p]; ok {
 			put(it, "msi:"+a, a, "msi")
+		} else if rootOwner != "" {
+			put(it, "own", rootOwner, "own")
 		} else if x := strings.ToLower(filepath.Ext(it.Name)); x != ".exe" && x != ".dll" { // folders, .pak, .asar have no version resource
 			loose = append(loose, it)
 		} else if pn, _, _ := versionInfoFn(filepath.Join(root, it.Name)); pn != "" {
@@ -270,6 +275,9 @@ func scanRoot(root string) ([]corralCluster, error) {
 		case "msi":
 			g.Score += 3
 			g.Reasons = append(g.Reasons, "MSI component paths of "+g.Name)
+		case "own":
+			g.Score += 3
+			g.Reasons = append(g.Reasons, "registry entry "+g.Name+" claims the root")
 		case "pe":
 			g.Score += 2
 			g.Reasons = append(g.Reasons, "same ProductName "+g.Name)

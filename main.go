@@ -24,21 +24,20 @@ func main() {
 	case "orphans":
 		err = orphans()
 	case "move":
-		a := os.Args[2:]
-		for len(a) > 2 && (a[0] == "--update-registry" || a[0] == "--force" || a[0] == "--keep-backup") {
-			if a[0] == "--force" {
-				forceMove = true
-			} else if a[0] == "--keep-backup" {
-				keepBackup = true
-			} else {
-				updateRegistry = true
-			}
-			a = a[1:]
+		m, perr := parseMoveArgs(os.Args[2:])
+		if perr != nil {
+			fmt.Fprintln(os.Stderr, "error:", perr)
+			os.Exit(2)
 		}
-		if len(a) != 2 {
+		if len(m.pos) != 2 {
 			usage()
 		}
-		err = move(a[0], a[1])
+		forceMove, keepBackup, updateRegistry = m.force, m.keepBackup, m.updateRegistry
+		if m.dryRun {
+			err = moveDryRun(m.pos[0], m.pos[1])
+		} else {
+			err = move(m.pos[0], m.pos[1])
+		}
 	case "version", "--version":
 		err = versionCmd(os.Args[2:])
 	case "rules":
@@ -63,8 +62,9 @@ func usage() {
   cleanvibe scan [--json]         list cleanable folders with sizes
   cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle] [--reclaim] [--on-reboot]
                                   dry run unless --yes; --all also runs not-safe rules and "detected" folders;
-                                  --recycle sends detected folders to the Recycle Bin
-                                  --reclaim empties locked files; --on-reboot queues them for deletion at restart (needs admin)
+                                  --recycle (needs --all) sends detected folders to the Recycle Bin; rules always delete permanently
+                                  detected folders of a running app are skipped
+                                  --reclaim empties locked log files (.log .txt .out .old .etl, rotated x.log.N); --on-reboot queues them for deletion at restart (needs admin)
                                   keep list: %APPDATA%\CleanVibe\keep.txt, extra rules: %APPDATA%\CleanVibe\rules.json
   cleanvibe apps [--details] [--drives] [--snapshot <file>]
                                   list installed apps living on C: (registry, folders, Steam);
@@ -73,11 +73,13 @@ func usage() {
   cleanvibe orphans [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
                                   report AppData folders with no installed app;
                                   --clean --yes sends folders of level good or higher to the Recycle Bin (dry run without --yes)
-  cleanvibe move [--update-registry] [--force] [--keep-backup] <appdir> <newdir>
-                                  move app, leave a junction at the old path;
+  cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--] <appdir> <newdir>
+                                  move app, leave a junction at the old path; flags go anywhere, "--" ends them;
+                                  --dry-run prints the checks and planned steps and changes nothing;
                                   --update-registry also rewrites InstallLocation to the new path;
                                   --keep-backup keeps <appdir>.cleanvibe-old after the move (different drive only; doctor --purge-old removes it)
-                                  --force moves even a folder with a driver, boot service, AppX package or anti-cheat (warns)
+                                  --force moves even a folder with a driver, auto-start service, AppX package or anti-cheat (warns);
+                                  a boot or system service (Start 0/1) always refuses
   cleanvibe corral --scan         list loose files in app roots that belong together (read only)
   cleanvibe corral --cluster <Name> [--into <Name>] [--root <dir>] [--yes]
                                   move the loose items of one scanned cluster into <root>\<Name>\ (dry run unless --yes)
@@ -86,6 +88,9 @@ func usage() {
   cleanvibe doctor [--purge-old [--yes]]
                                   check finished moves and corrals against the disk (reports only; exit 1 on a problem);
                                   --purge-old lists leftover .cleanvibe-old folders, --yes removes them
+  cleanvibe doctor --resolve <appdir> --keep-c|--re-move [--force] [--yes]
+                                  fix CLOBBERED_BY_UPDATER (plan only unless --yes): --keep-c removes the old target copy,
+                                  --re-move moves the real folder again; --force loses files that exist only in the target
   cleanvibe rules [--json] | --check <file>
                                   list built-in and user rules (admin ones marked); --check validates a rules file`)
 	os.Exit(2)

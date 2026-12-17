@@ -69,7 +69,7 @@ func TestOrphans_Clean(t *testing.T) { // CV-ORPH-3
 	})
 	t.Run("AC4 deny list and keep list", func(t *testing.T) {
 		_, local, roaming, rec := cleanSetup(t)
-		t.Setenv("PUBLIC", filepath.Join(local, "GoodOne")) // a protected folder
+		clSetenv(t, "PUBLIC", filepath.Join(local, "GoodOne")) // a protected folder
 		orphanKeepFn = func() []string { return []string{filepath.Join(local, "Strong")} }
 		out, err := runClean(t, local, roaming, "--clean", "--yes")
 		if err != nil || len(*rec) != 1 || !strings.Contains((*rec)[0], "Ünï") {

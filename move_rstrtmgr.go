@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,7 +31,27 @@ var rmHolders = restartManagerHolders
 
 // lockHolders returns "\n  [PID] App (Service)" lines for the holders, or "" when there are none or Restart Manager fails.
 func lockHolders(src string) string {
-	files := rmBinaries(src, maxRMFiles)
+	return holdersText(rmBinaries(src, maxRMFiles))
+}
+
+// lockHoldersOf is lockHolders for a list of items (CV-CORRAL-4): a file is asked about as is,
+// whatever its extension; a folder adds its binaries.
+func lockHoldersOf(paths []string) string {
+	var files []string
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			files = append(files, p)
+		} else {
+			files = append(files, rmBinaries(p, maxRMFiles)...)
+		}
+	}
+	if len(files) > maxRMFiles {
+		files = files[:maxRMFiles]
+	}
+	return holdersText(files)
+}
+
+func holdersText(files []string) string {
 	if len(files) == 0 {
 		return ""
 	}

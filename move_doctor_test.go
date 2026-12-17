@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,6 +191,61 @@ func TestMove_Doctor_AC5_N_PurgeKeepsFolderWithoutOldSuffix(t *testing.T) {
 	}
 }
 
+// doneMoveWithOld is doneMove plus a .cleanvibe-old backup on disk, kept on purpose or not.
+func doneMoveWithOld(t *testing.T, keep bool) (src, old string) {
+	t.Helper()
+	src, _ = doneMove(t)
+	old = src + ".cleanvibe-old"
+	mkApp(t, old)
+	rs, _ := parseJournal(journalPath())
+	rs[0].Old, rs[0].KeepBackup = old, keep
+	b, _ := json.Marshal(rs)
+	os.WriteFile(journalPath(), b, 0o644)
+	return
+}
+
+// K7 (positive): a backup kept with move --keep-backup is KEPT_BACKUP, record still OK, exit 0.
+func TestMove_Doctor_KeepBackup_KeptIsNotAProblem(t *testing.T) {
+	_, old := doneMoveWithOld(t, true)
+	var err error
+	out := captureOut(func() { err = doctor(nil) })
+	if err != nil {
+		t.Fatalf("kept backup made doctor fail: %v\n%s", err, out)
+	}
+	contains(t, out, "KEPT_BACKUP", old, "doctor --purge-old --yes", "OK  ")
+	if strings.Contains(out, "LEFTOVER_OLD") || !exists(old) {
+		t.Fatalf("kept backup reported as leftover or removed:\n%s", out)
+	}
+}
+
+// K7 (negative): a backup without keepBackup stays LEFTOVER_OLD and fails.
+func TestMove_Doctor_KeepBackup_UnexpectedLeftoverFails(t *testing.T) {
+	doneMoveWithOld(t, false)
+	var err error
+	out := captureOut(func() { err = doctor(nil) })
+	if err == nil {
+		t.Fatalf("unexpected leftover must fail:\n%s", out)
+	}
+	contains(t, out, "LEFTOVER_OLD")
+	if strings.Contains(out, "KEPT_BACKUP") {
+		t.Fatalf("leftover reported as kept:\n%s", out)
+	}
+}
+
+// K7: --purge-old --yes still removes a kept backup.
+func TestMove_Doctor_KeepBackup_PurgeRemovesKept(t *testing.T) {
+	_, old := doneMoveWithOld(t, true)
+	var err error
+	out := captureOut(func() { err = doctor([]string{"--purge-old", "--yes"}) })
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if exists(old) {
+		t.Fatal("kept backup not removed by --purge-old --yes")
+	}
+	contains(t, out, "removed", old)
+}
+
 func TestMove_Doctor_AC6_P_ClobberedReportedAndUndoRefuses(t *testing.T) {
 	src, dst := doneMove(t)
 	os.Remove(src)
@@ -269,5 +325,149 @@ func TestMove_Doctor_AC8_N_IntactAndNotDoneCorralsAreQuiet(t *testing.T) {
 	os.WriteFile(corralsPath(), []byte("junk"), 0o644)
 	if err := doctor(nil); err == nil || !strings.Contains(err.Error(), "damaged") {
 		t.Fatal("a damaged corrals.json must be reported")
+	}
+}
+
+// CV-MOVE-23 tests: doctor --resolve for CLOBBERED_BY_UPDATER.
+
+// clobbered builds a done same-volume move whose junction an updater replaced with a real folder
+// that holds the same files as the target.
+func clobbered(t *testing.T) (src, dst string) {
+	t.Helper()
+	src, dst = doneMove(t)
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	mkApp(t, src)
+	return
+}
+
+func onlyRecord(t *testing.T) record {
+	t.Helper()
+	rs, err := parseJournal(journalPath())
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("journal: %v, %d records", err, len(rs))
+	}
+	return rs[0]
+}
+
+func TestMove_Resolve_AC1_KeepCPlanThenYes(t *testing.T) {
+	src, dst := clobbered(t)
+	var err error
+	out := captureOut(func() { err = doctor([]string{"--resolve", src, "--keep-c"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "plan:", "remove "+dst, "nothing was changed")
+	if !exists(dst) || onlyRecord(t).State != stDone {
+		t.Fatal("plan without --yes changed something")
+	}
+	if err := doctor([]string{"--resolve", src, "--keep-c", "--yes"}); err != nil {
+		t.Fatal(err)
+	}
+	r := onlyRecord(t)
+	if exists(dst) || !e2eIsPlainDir(src) || r.status() != stRetired || r.Retired != "clobbered-kept-c" {
+		t.Fatalf("dst exists %v, record %+v", exists(dst), r)
+	}
+	// stored as undone: final for this and for older binaries, nothing for undo or doctor to act on
+	if r.State != stUndone || !r.final() || len(diagnose(r)) != 0 {
+		t.Fatalf("record %+v", r)
+	}
+	if err := doctor(nil); err != nil {
+		t.Fatal("doctor after --keep-c:", err)
+	}
+	if out := captureOut(func() { undo(nil) }); !strings.Contains(out, "retired") {
+		t.Fatalf("undo list: %s", out)
+	}
+	if undo([]string{src}) == nil {
+		t.Fatal("undo acted on a retired record")
+	}
+}
+
+func TestMove_Resolve_AC3_UniqueFilesRefused(t *testing.T) {
+	src, dst := clobbered(t)
+	for _, f := range []string{`mods\my.dll`, `logs\x.txt`, `Cache\y.bin`, `a\Temp\z`, `crashpad\d.dmp`, `run.LOG`} {
+		p := filepath.Join(dst, f)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte("x"), 0o644)
+	}
+	os.WriteFile(filepath.Join(dst, "SUB", "A.TXT"), []byte("x"), 0o644) // same name in another case: not unique
+	for _, yes := range []bool{false, true} {
+		args := []string{"--resolve", src, "--keep-c"}
+		if yes {
+			args = append(args, "--yes")
+		}
+		err := doctor(args)
+		if err == nil {
+			t.Fatal("refusal expected")
+		}
+		// "1 file(s)": the cache, logs, temp, crashpad, *.log and other-case names are not counted
+		contains(t, err.Error(), `1 file(s) exist only in`, `mods\my.dll`, "--force")
+		if !exists(filepath.Join(dst, "mods", "my.dll")) || onlyRecord(t).State != stDone {
+			t.Fatal("refusal changed something")
+		}
+	}
+	if err := doctor([]string{"--resolve", src, "--keep-c", "--force", "--yes"}); err != nil || exists(dst) {
+		t.Fatalf("--force: %v, dst exists %v", err, exists(dst))
+	}
+}
+
+func TestMove_Resolve_AC3_ListsAtMost20(t *testing.T) {
+	src, dst := clobbered(t)
+	for i := 0; i < 25; i++ {
+		os.WriteFile(filepath.Join(dst, fmt.Sprintf("u%02d.dat", i)), []byte("x"), 0o644)
+	}
+	err := doctor([]string{"--resolve", src, "--re-move"})
+	if err == nil {
+		t.Fatal("refusal expected")
+	}
+	contains(t, err.Error(), "25 file(s)", "u19.dat", "... and 5 more")
+	if strings.Contains(err.Error(), "u20.dat") {
+		t.Fatal("more than 20 listed")
+	}
+}
+
+func TestMove_Resolve_AC5_OtherDiagnosisRefused(t *testing.T) {
+	src, dst := doneMove(t)
+	err := doctor([]string{"--resolve", src, "--keep-c", "--yes"})
+	if err == nil || !strings.Contains(err.Error(), "diagnosis is OK") {
+		t.Fatal(err)
+	}
+	os.RemoveAll(dst) // now DANGLING_JUNCTION
+	err = doctor([]string{"--resolve", src, "--re-move", "--yes"})
+	if err == nil || !strings.Contains(err.Error(), "diagnosis is "+dgDangling) {
+		t.Fatal(err)
+	}
+	if r := onlyRecord(t); r.State != stDone || !isJunction(src) {
+		t.Fatal("refusal changed something")
+	}
+	if err := doctor([]string{"--resolve", src + "x", "--keep-c"}); err == nil || !strings.Contains(err.Error(), "no finished move") {
+		t.Fatal(err)
+	}
+}
+
+func TestMove_Resolve_FlagErrors(t *testing.T) {
+	src, _ := clobbered(t)
+	for _, a := range [][]string{
+		{"--resolve", src},                          // no mode
+		{"--resolve", src, "--keep-c", "--re-move"}, // both modes
+		{"--resolve"},                               // no path
+		{"--keep-c"}, {"--force"},                   // mode without --resolve
+		{"--resolve", src, "--keep-c", "--purge-old"}, // mixed
+	} {
+		if err := doctor(a); err == nil || !strings.Contains(err.Error(), "usage") {
+			t.Errorf("%v: %v", a, err)
+		}
+	}
+}
+
+func TestMove_Resolve_ReMoveRefusesExistingStale(t *testing.T) {
+	src, dst := clobbered(t)
+	os.MkdirAll(dst+staleSuffix, 0o755)
+	if err := doctor([]string{"--resolve", src, "--re-move", "--yes"}); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatal(err)
+	}
+	if !exists(dst) || onlyRecord(t).State != stDone {
+		t.Fatal("refusal changed something")
 	}
 }

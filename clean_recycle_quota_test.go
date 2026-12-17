@@ -59,6 +59,14 @@ func TestClean_RecycleGuard(t *testing.T) {
 			t.Fatal(ok, sk)
 		}
 	})
+	t.Run("bin turned off (NukeOnDelete): skipped, says so", func(t *testing.T) {
+		fakeCap(t, 0, 0, errRecycleOff)
+		ok, sk := recycleGuard(items(1))
+		want := "the Recycle Bin is turned off on drive C: (Delete files immediately); nothing was deleted"
+		if len(ok) != 0 || len(sk) != 1 || sk[0].why != want {
+			t.Fatal(ok, sk)
+		}
+	})
 	t.Run("AC4 each fits, total does not: overflow skipped", func(t *testing.T) {
 		fakeCap(t, 100, 0, nil)
 		ok, sk := recycleGuard(items(60, 60, 30))
@@ -149,6 +157,9 @@ func TestClean_OrphansCleanQuotaLines(t *testing.T) {
 // CV-QA-7: was TestRecycleCapacityReal.
 func TestClean_RecycleCapacityReal(t *testing.T) {
 	c, u, err := recycleCapacity(os.Getenv("SystemDrive"))
+	if errors.Is(err, errRecycleOff) {
+		t.Skip("Recycle Bin is turned off on the system drive")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

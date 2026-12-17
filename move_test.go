@@ -321,3 +321,129 @@ func TestMove_9_UndoKeepsForeignValue(t *testing.T) {
 		t.Fatal("foreign value overwritten")
 	}
 }
+
+// CV-MOVE-22: move flags in any position, "--" ends them, unknown "-" arguments are refused.
+func TestMove_DryRun_ParseArgs(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args []string
+		want moveArgs
+		err  bool
+	}{
+		{"pos/flag first", []string{"--dry-run", "a", "b"}, moveArgs{dryRun: true, pos: []string{"a", "b"}}, false},
+		{"pos/flag last (AC1)", []string{"a", "b", "--dry-run"}, moveArgs{dryRun: true, pos: []string{"a", "b"}}, false},
+		{"pos/keep-backup last (AC2)", []string{"a", "b", "--keep-backup"}, moveArgs{keepBackup: true, pos: []string{"a", "b"}}, false},
+		{"pos/all flags mixed", []string{"--force", "a", "--update-registry", "b", "--keep-backup"},
+			moveArgs{force: true, keepBackup: true, updateRegistry: true, pos: []string{"a", "b"}}, false},
+		{"neg/unknown long flag (AC3)", []string{"a", "--unknown"}, moveArgs{}, true},
+		{"neg/unknown short flag (AC3)", []string{"a", "-x", "b"}, moveArgs{}, true},
+		{"neg/bare dash", []string{"a", "-", "b"}, moveArgs{}, true},
+		{"neg/no target (AC4)", []string{"a", "--dry-run"}, moveArgs{dryRun: true, pos: []string{"a"}}, false},
+		{"pos/after -- is a path (AC5)", []string{"--", "a", "-odd-name"}, moveArgs{pos: []string{"a", "-odd-name"}}, false},
+		{"pos/flag after -- is a path", []string{"--dry-run", "--", "a", "--force"}, moveArgs{dryRun: true, pos: []string{"a", "--force"}}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := parseMoveArgs(c.args)
+			if c.err {
+				if err == nil || !strings.Contains(err.Error(), "unknown flag") {
+					t.Fatalf("want unknown flag error, got %v", err)
+				}
+				return
+			}
+			if err != nil || got.dryRun != c.want.dryRun || got.force != c.want.force || got.keepBackup != c.want.keepBackup ||
+				got.updateRegistry != c.want.updateRegistry || strings.Join(got.pos, "|") != strings.Join(c.want.pos, "|") {
+				t.Fatalf("got %+v, %v; want %+v", got, err, c.want)
+			}
+		})
+	}
+}
+
+// dryRunUnchanged runs moveDryRun and checks that the folders and the journal did not change.
+func dryRunUnchanged(t *testing.T, src, dst string) (string, error) {
+	t.Helper()
+	jb, _ := os.ReadFile(journalPath())
+	var err error
+	out := captureOut(func() { err = moveDryRun(src, dst) })
+	if ja, _ := os.ReadFile(journalPath()); string(ja) != string(jb) {
+		t.Fatalf("journal changed:\n%s\n->\n%s", jb, ja)
+	}
+	if !intact(src) || exists(dst) || exists(src+probeSuffix) || exists(src+".cleanvibe-old") {
+		t.Fatal("dry run changed a folder")
+	}
+	return out, err
+}
+
+// AC1 (unit): copy path prints space, hard-link extra, blockers, mode and the four steps.
+func TestMove_DryRun_P1_CopyPlanChangesNothing(t *testing.T) {
+	isolate(t)
+	crossVol(t)
+	fakeFree(t, 1<<40)
+	fakeRM(t, nil, nil)
+	_, src, dst := plan(t)
+	out, err := dryRunUnchanged(t, src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "dry run", "space needed:", "hard-link extra:", "blockers: none", "lock holders: none",
+		"mode: copy", "[1/4]", "[2/4] copy "+src+" -> "+dst, "[3/4]", "[4/4]", "remove "+src+".cleanvibe-old")
+}
+
+// AC1 (unit): same drive prints the rename plan.
+func TestMove_DryRun_P2_SameDrivePlan(t *testing.T) {
+	isolate(t)
+	fakeRM(t, nil, nil)
+	_, src, dst := plan(t)
+	out, err := dryRunUnchanged(t, src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "mode: rename", "2. rename "+src+" -> "+dst, "3. junction")
+}
+
+// Unfinished records: a warning, and no recovery (the record keeps its state).
+func TestMove_DryRun_P3_UnfinishedRecordWarnsOnly(t *testing.T) {
+	isolate(t)
+	fakeRM(t, nil, nil)
+	_, src, dst := plan(t)
+	other := filepath.Join(t.TempDir(), "other")
+	rec(other, other+"-dst", stCopying, false).save()
+	out, err := dryRunUnchanged(t, src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contains(t, out, "unfinished move records exist, a real run would recover them first")
+	if lastState(t) != stCopying {
+		t.Fatal("record was recovered")
+	}
+}
+
+// AC6 (unit): a blocker gives the same refusal as a real run.
+func TestMove_DryRun_N1_BlockerRefused(t *testing.T) {
+	isolate(t)
+	_, src, dst := plan(t)
+	if err := os.WriteFile(filepath.Join(src, "drv.sys"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := dryRunUnchanged(t, src, dst)
+	if err == nil || !strings.Contains(err.Error(), "not safe to move") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// AC7: a held file: lock holders are printed and the folder is not renamed.
+func TestMove_DryRun_P4_LockHoldersNoRename(t *testing.T) {
+	isolate(t)
+	crossVol(t)
+	fakeFree(t, 1<<40)
+	calls := fakeRM(t, []rmHolder{{4242, "Helper App", "HelperSvc"}}, nil)
+	_, src, dst := plan(t)
+	if err := os.WriteFile(filepath.Join(src, "a.dll"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lockOpen(t, filepath.Join(src, "sub", "a.txt"))
+	out, err := dryRunUnchanged(t, src, dst)
+	if err != nil || *calls != 1 {
+		t.Fatalf("err %v, calls %d", err, *calls)
+	}
+	contains(t, out, "in use", "[4242] Helper App (HelperSvc)")
+}

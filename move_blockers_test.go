@@ -75,6 +75,45 @@ func TestMove_13PreflightRefusesAndForceWarns(t *testing.T) {
 	}
 }
 
+// Boot (0) and system (1) services refuse even with --force; nothing prints as a warning.
+func TestMove_13HardBlockerIgnoresForce(t *testing.T) {
+	_, src, dst := plan(t)
+	src2, _ := finalPath(src)
+	for _, img := range []string{src2 + `\drv\x.sys`, `\??\` + src2 + `\drv\x.sys`, `"` + src2 + `\svc.exe" -k`} {
+		for _, start := range []uint32{0, 1} {
+			fake(t, []string{`drv\x.sys`}, []svcEntry{{"BootSvc", img, start}})
+			forceMove = true
+			var err error
+			out := captureOut(func() { err = preflight(src, dst) })
+			if err == nil || !strings.Contains(err.Error(), "BootSvc") || !strings.Contains(err.Error(), "--force cannot override") {
+				t.Errorf("Start=%d %s: want hard refusal with --force, got %v", start, img, err)
+			}
+			if strings.Contains(out, "warning (--force)") {
+				t.Errorf("Start=%d: hard refusal must not print warnings, got %q", start, out)
+			}
+		}
+	}
+}
+
+// An auto (2) service refuses by default and passes with --force and a warning.
+func TestMove_13AutoServiceIsSoftBlocker(t *testing.T) {
+	_, src, dst := plan(t)
+	src2, _ := finalPath(src)
+	fake(t, nil, []svcEntry{{"AutoSvc", src2 + `\svc.exe`, 2}})
+	if err := preflight(src, dst); err == nil || strings.Contains(err.Error(), "cannot override") {
+		t.Fatalf("want soft refusal, got %v", err)
+	}
+	forceMove = true
+	out := captureOut(func() {
+		if err := preflight(src, dst); err != nil {
+			t.Fatalf("force: %v", err)
+		}
+	})
+	if !strings.Contains(out, "warning (--force)") || !strings.Contains(out, "AutoSvc") {
+		t.Fatalf("want warning, got %q", out)
+	}
+}
+
 func TestMove_13PreflightOrdinaryFolderProceeds(t *testing.T) {
 	_, src, dst := plan(t)
 	src2, _ := finalPath(src)

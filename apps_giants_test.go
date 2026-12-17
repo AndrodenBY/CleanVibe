@@ -15,9 +15,9 @@ import (
 func giantsRun(t *testing.T, up string, sizes map[string]int64, offC func(string) bool, args ...string) string {
 	t.Helper()
 	la, pd := t.TempDir(), t.TempDir()
-	t.Setenv("LOCALAPPDATA", la)
-	t.Setenv("USERPROFILE", up)
-	t.Setenv("PROGRAMDATA", pd)
+	clSetenv(t, "LOCALAPPDATA", la)
+	clSetenv(t, "USERPROFILE", up)
+	clSetenv(t, "PROGRAMDATA", pd)
 	for _, v := range []string{"CARGO_HOME", "GRADLE_USER_HOME", "OLLAMA_MODELS"} {
 		t.Setenv(v, "")
 	}
@@ -113,9 +113,9 @@ func TestApps_GiantsExcludesRelocated(t *testing.T) {
 	}
 	t.Setenv("GRADLE_USER_HOME", `D:\Dev\gradle`) // giantsRun resets it: set the var through a seam-free second run
 	la := t.TempDir()
-	t.Setenv("LOCALAPPDATA", la)
-	t.Setenv("USERPROFILE", up)
-	t.Setenv("PROGRAMDATA", t.TempDir())
+	clSetenv(t, "LOCALAPPDATA", la)
+	clSetenv(t, "USERPROFILE", up)
+	clSetenv(t, "PROGRAMDATA", t.TempDir())
 	oo, osz := offCFn, giantSizeFn
 	t.Cleanup(func() { offCFn, giantSizeFn = oo, osz })
 	offCFn = func(string) bool { return false }

@@ -243,3 +243,31 @@ func TestClean_OnRebootHardening(t *testing.T) {
 		}
 	})
 }
+
+func TestClean_ReclaimOnlyLogs(t *testing.T) {
+	for name, want := range map[string]bool{
+		"a.log": true, "A.LOG": true, "x.log.3": true, "x.log.2024-01-01": true, "trace.etl": true,
+		`C:\t\run.OUT`: true, "db.sqlite": false, "x.db-wal": false, "000003.ldb": false,
+		"data_1": false, "index": false, "cache.bin": false, "x.log.db": false, "x.log.": false,
+	} {
+		if got := clReclaimable(name); got != want {
+			t.Errorf("clReclaimable(%q) = %v, want %v", name, got, want)
+		}
+	}
+	tr, _ := fakeLockFns(t)
+	var st clStats
+	f := filepath.Join(t.TempDir(), "f")
+	os.WriteFile(f, []byte("1234567"), 0o644)
+	fi, err := os.Lstat(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	(&clOpts{Reclaim: true}).locked(`C:\x\db.sqlite`, fi, &st)
+	if len(*tr) != 0 || st.Locked != 1 || st.Reclaimed != 0 || st.Size != 0 {
+		t.Errorf("sqlite: trunc=%v %+v", *tr, st)
+	}
+	(&clOpts{Reclaim: true}).locked(`C:\x\app.log`, fi, &st)
+	if len(*tr) != 1 || st.Reclaimed != 1 || st.Size != 7 {
+		t.Errorf("log: trunc=%v %+v", *tr, st)
+	}
+}

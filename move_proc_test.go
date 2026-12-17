@@ -22,6 +22,13 @@ func TestMove_T2_P1_ImagePathExeForms(t *testing.T) {
 		`\??\C:\App\svc.exe -x`:            `C:\App\svc.exe`,
 		`%SystemRoot%\system32\foo.exe -x`: os.Getenv("SystemRoot") + `\system32\foo.exe`,
 		`C:\APP\SVC.EXE -x`:                `C:\APP\SVC.EXE`,
+		// driver forms (Start 0/1 services): must map to a real path or the hard blocker never fires
+		`\SystemRoot\System32\drivers\x.sys`: os.Getenv("SystemRoot") + `\System32\drivers\x.sys`,
+		`\systemroot\system32\drivers\x.sys`: os.Getenv("SystemRoot") + `\system32\drivers\x.sys`,
+		`System32\drivers\x.sys`:             os.Getenv("SystemRoot") + `\System32\drivers\x.sys`,
+		`\??\D:\path\x.sys`:                  `D:\path\x.sys`,
+		`"D:\a b\x.sys"`:                     `D:\a b\x.sys`,
+		`"\??\D:\a b\x.sys"`:                 `D:\a b\x.sys`,
 	} {
 		if got := imagePathExe(in); got != want {
 			t.Errorf("imagePathExe(%q) = %q, want %q", in, got, want)

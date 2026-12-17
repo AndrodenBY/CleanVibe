@@ -42,7 +42,7 @@ func runGuardedJournal(m *testing.M) int {
 // CV-QA-7: was TestJournalPathHome.
 func TestMove_JournalPathHome(t *testing.T) {
 	t.Setenv("CLEANVIBE_HOME", `C:\x`)
-	t.Setenv("LOCALAPPDATA", `C:\other`)
+	clSetenv(t, "LOCALAPPDATA", `C:\other`)
 	if got := defaultJournalPath(); got != `C:\x\moves.json` {
 		t.Fatalf("home set: %s", got)
 	}

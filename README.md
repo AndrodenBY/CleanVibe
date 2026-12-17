@@ -79,7 +79,7 @@ cleanvibe clean [--all] [--yes] [--json] [--verbose] [--recycle] [--reclaim] [--
 | `--yes` | Really delete. Without it nothing is deleted. |
 | `--all` | Also run `unsafe` rules (they cost re-download time) and the `detected` folders. |
 | `--recycle` | Send `detected` folders to the Recycle Bin instead of deleting them. Rules always delete. |
-| `--reclaim` | With `--yes`: truncate a locked file to zero bytes. This frees its space while the program keeps the file open. |
+| `--reclaim` | With `--yes`: truncate a locked log-like file to zero bytes. This frees its space while the program keeps the file open. Only names that end in `.log`, `.txt`, `.out`, `.old` or `.etl`, or rotated logs such as `x.log.1`, are truncated. Other locked files (databases, caches) are only counted as `locked`. |
 | `--on-reboot` | With `--yes`: queue a locked file for deletion at the next restart. Needs admin. In a normal terminal it prints `--on-reboot needs admin: run in an elevated terminal. Nothing was queued.` and queues nothing. |
 | `--verbose` | Print the paths of each item. |
 | `--json` | Print the report as JSON. |
@@ -122,7 +122,7 @@ Lists installed apps that live on C:. Sources: the registry uninstall keys, fold
 
 `apps --recent` lists the apps installed in the last D days (default 7), newest first, at most N (default all). The date is the registry `InstallDate`. When it is missing or malformed, the creation time of the app folder is used and the line says `folder time`. It reads only and changes nothing.
 
-`apps --on-c` lists the non-OS apps on C: by size, with a move-safety tier. It also finds per-user installs with no registry entry: `%LOCALAPPDATA%\Programs\*` and Squirrel layouts (`Update.exe` plus `app-<version>`). For a Squirrel app the unit to move is the whole `%LOCALAPPDATA%\<App>` folder, and that is the path shown. Tiers: `SAFE` (no blocker), `CAUTION` (self-updating: Squirrel or Electron updater, an update may replace the junction, see `doctor`), `SYSTEM-BOUND` (a `move` blocker such as a driver, boot service, AppX or anti-cheat, with the reason), `unknown` (folder not readable). VC++ redistributables and .NET runtimes are not listed. A folder that is already a junction to another volume is not listed. It reads only and changes nothing.
+`apps --on-c` lists the non-OS apps on C: by size, with a move-safety tier. It also finds per-user installs with no registry entry: `%LOCALAPPDATA%\Programs\*` and Squirrel layouts (`Update.exe` plus `app-<version>`). For a Squirrel app the unit to move is the whole `%LOCALAPPDATA%\<App>` folder, and that is the path shown. Tiers: `SAFE` (no blocker), `CAUTION` (self-updating: Squirrel or Electron updater, an update may replace the junction, see `doctor`), `SYSTEM-BOUND` (a `move` blocker such as a driver, boot service, AppX or anti-cheat, with the reason), `unknown` (folder not readable). After the tier comes the install kind: `squirrel`, `electron` (Electron updater), `msi` (uninstall key has `WindowsInstaller=1`) or `win32` (anything else). The kind is a label only and never changes the tier. VC++ redistributables and .NET runtimes are not listed. A folder that is already a junction to another volume is not listed. It reads only and changes nothing.
 
 `apps --on-c` then prints "Hidden giants on C:" (CV-APPS-13): developer and runtime folders of 100 MB or more (`.cargo`, `.rustup`, `.ollama`, `.gradle`, `.nuget\packages`, npm cache, pnpm store, VS Code extensions, JetBrains), with the safest way to relocate each. Env var first (`prefer-env: CARGO_HOME`), tool setting next, junction with `move` only as fallback. Nothing is rated SAFE. `Packages` (MSIX, WSL), `Docker` and `Package Cache` are `special`: use the tool's own setting or export. `.ssh`, `.aws` and `.kube` are listed as `protected` with no hint. A folder that is a junction to another volume, or is already relocated by its env var, is not listed. `apps --on-c --json` prints `{"apps": [...], "giants": [...]}`; each giant has `folder`, `tool`, `size`, `rating`, `env` and `hints` (env var or tool setting first). Report only: nothing is moved and no env var is set.
 
@@ -265,7 +265,7 @@ Cleaning rules live in `rules.json`. It is embedded in the program. The file at 
 - `orphans` and `detected` folders are heuristics. They can be wrong.
 - Rules marked `admin` are skipped in a normal terminal.
 - Recycle Bin support covers `detected` folders (`clean --recycle`) and orphan folders (`orphans --clean`). Rules always delete.
-- `--reclaim` empties a locked file but does not delete it. `--on-reboot` needs admin and acts only at the next restart.
+- `--reclaim` empties a locked log-like file but does not delete it. It does not touch other locked files. `--on-reboot` needs admin and acts only at the next restart.
 - No installer. No license file yet (the owner has not chosen one).
 
 ## Tickets and commits

@@ -91,8 +91,8 @@ func TestApps_FolderAppsCases(t *testing.T) {
 
 // CV-QA-7: was TestFolderRoots.
 func TestApps_FolderRoots(t *testing.T) { // P9
-	t.Setenv("ProgramFiles", `C:\PF`)
-	t.Setenv("ProgramFiles(x86)", `C:\PF86`)
+	clSetenv(t, "ProgramFiles", `C:\PF`)
+	clSetenv(t, "ProgramFiles(x86)", `C:\PF86`)
 	got := map[string]bool{}
 	for _, r := range folderRoots(scope{Drive: "C:"}) {
 		got[r] = true
@@ -102,8 +102,8 @@ func TestApps_FolderRoots(t *testing.T) { // P9
 			t.Errorf("missing root %s in %v", w, got)
 		}
 	}
-	t.Setenv("ProgramFiles", "")
-	t.Setenv("ProgramFiles(x86)", "")
+	clSetenv(t, "ProgramFiles", "")
+	clSetenv(t, "ProgramFiles(x86)", "")
 	if len(folderRoots(scope{Drive: "D:"})) != 5 {
 		t.Error("without env only the 5 drive-root folders remain")
 	}
@@ -113,11 +113,11 @@ func TestApps_FolderRoots(t *testing.T) { // P9
 func TestApps_InstalledAppsMerge(t *testing.T) { // P10, P6
 	root := t.TempDir()
 	vol := filepath.VolumeName(root)
-	t.Setenv("SystemDrive", vol)
-	t.Setenv("WINDIR", filepath.Join(root, "Windows"))
+	clSetenv(t, "SystemDrive", vol)
+	clSetenv(t, "WINDIR", filepath.Join(root, "Windows"))
 	pf := filepath.Join(root, "PF")
-	t.Setenv("ProgramFiles", pf)
-	t.Setenv("ProgramFiles(x86)", "")
+	clSetenv(t, "ProgramFiles", pf)
+	clSetenv(t, "ProgramFiles(x86)", "")
 	regDir := tmkdir(t, pf, "Registered")
 	ttouch(t, filepath.Join(regDir, "r.exe"))
 	exes(t, filepath.Join(pf, "Portable One"), 2)

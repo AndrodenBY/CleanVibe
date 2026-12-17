@@ -71,8 +71,8 @@ func TestApps_OwnerCases(t *testing.T) {
 // CV-QA-7: was TestOwnerPackageFunc.
 func TestApps_OwnerPackageFunc(t *testing.T) { // P12
 	root := t.TempDir()
-	t.Setenv("LOCALAPPDATA", filepath.Join(root, "Local"))
-	t.Setenv("APPDATA", filepath.Join(root, "Roaming"))
+	clSetenv(t, "LOCALAPPDATA", filepath.Join(root, "Local"))
+	clSetenv(t, "APPDATA", filepath.Join(root, "Roaming"))
 	oldFn, oldIx := ownerListFn, ownerIx
 	t.Cleanup(func() { ownerListFn, ownerIx, ownerOnce = oldFn, oldIx, sync.Once{} })
 	app := tmkdir(t, root, "pf", "Zed Editor")

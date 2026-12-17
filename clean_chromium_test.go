@@ -19,8 +19,8 @@ func chromiumEnv(t *testing.T) (app, local string, rule clRule) {
 	t.Cleanup(func() { clOwnerExesFn = old })
 	root := t.TempDir()
 	app, local = filepath.Join(root, "Roaming"), filepath.Join(root, "Local")
-	t.Setenv("APPDATA", app)
-	t.Setenv("LOCALAPPDATA", local)
+	clSetenv(t, "APPDATA", app)
+	clSetenv(t, "LOCALAPPDATA", local)
 	rs, err := clParseRules(clRulesJSON)
 	if err != nil {
 		t.Fatal(err)

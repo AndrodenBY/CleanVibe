@@ -193,7 +193,7 @@ func TestClean_T2_MergeAndUserFile(t *testing.T) {
 	})
 	userFile := func(t *testing.T, content string, write bool) ([]clRule, error, error) {
 		app := t.TempDir()
-		t.Setenv("APPDATA", app)
+		clSetenv(t, "APPDATA", app)
 		if write {
 			os.MkdirAll(filepath.Join(app, "CleanVibe"), 0o755)
 			os.WriteFile(filepath.Join(app, "CleanVibe", "rules.json"), []byte(content), 0o644)
@@ -536,8 +536,8 @@ func TestClean_T6_AgeAndReuse(t *testing.T) {
 	})
 	pos(t, "dry clean does one walk per path (scan sizes reused), real run adds one per path", func(t *testing.T) {
 		root := t.TempDir()
-		t.Setenv("LOCALAPPDATA", filepath.Join(root, "l"))
-		t.Setenv("APPDATA", filepath.Join(root, "r"))
+		clSetenv(t, "LOCALAPPDATA", filepath.Join(root, "l"))
+		clSetenv(t, "APPDATA", filepath.Join(root, "r"))
 		t.Setenv("CVT", root)
 		clWrite(t, filepath.Join(root, "one", "a"), "x")
 		clWrite(t, filepath.Join(root, "two", "b"), "x")

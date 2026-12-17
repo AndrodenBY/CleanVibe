@@ -13,7 +13,10 @@ function Step($name, [scriptblock]$body) {
 Step 'go vet' { go vet ./... }
 Step 'go vet -tags crashtest' { go vet -tags crashtest ./... }
 Step 'gofmt' {
-    $bad = gofmt -l .
+    # tracked files only: `gofmt -l .` also walks .claude\worktrees and .tools
+    $files = @(git ls-files '*.go')
+    if ($LASTEXITCODE) { return }
+    $bad = if ($files) { gofmt -l $files }
     if ($bad) { Write-Host "not formatted:`n$bad"; $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 }
 }
 # staticcheck and govulncheck live in .tools (not on the global PATH)

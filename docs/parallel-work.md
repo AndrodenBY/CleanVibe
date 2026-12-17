@@ -69,6 +69,15 @@ Details: [parallel-work/done.md](parallel-work/done.md).
 4. It never pushes, merges, rebases, resets or amends. Merge into `main` stays a separate user decision.
 5. `-DryRun` shows the gates and the commit, and commits nothing.
 
+## Writer guard (CV-PAR-20)
+
+Two layers stop a writer that commits or merges by itself.
+
+1. **Claude Code hook.** `.claude/settings.json` runs `.claude/hooks/block-writer-git.ps1` before each Bash and PowerShell call. When the session `cwd` is under `.claude/worktrees/`, it blocks `git commit`, `merge`, `push`, `update-ref`, `rebase`, `cherry-pick`, `revert`, `am`, and `git reset` on `main` or with `-C`. It also blocks the `git -C <root> ...` forms. Calls to `scripts/par.ps1` are allowed. Sessions in the main checkout are not affected.
+2. **Git hooks.** Run `scripts/par.ps1 install-hooks` once in the main checkout. It writes `pre-commit`, `pre-merge-commit` and `reference-transaction` into the common hooks folder. From a worktree they block a commit and any change of `refs/heads/main`, unless `PAR_APPROVED=1`. `par done -Approved` sets it for its own commit only. It stops and names the file when a hook that par did not write exists.
+
+Limits: the Claude hook matches text, so a script or alias that runs git is not seen. `--no-verify` skips `pre-commit`. Anyone can delete the hooks.
+
 ## Ticket fields
 
 - `Files`: paths only, one per line or comma-separated. No prose, no `(new)`. Paths are relative to the repo root.

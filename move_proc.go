@@ -56,18 +56,25 @@ func procHit(pid uint32, dir string) string {
 }
 
 // imagePathExe returns the exe path of a service ImagePath value:
-// quotes, arguments and %VARS% are handled.
+// quotes, arguments, %VARS% and the driver forms `\??\`, `\SystemRoot\` and
+// a path relative to the Windows folder (`System32\drivers\x.sys`) are handled.
 func imagePathExe(s string) string {
 	s = strings.TrimSpace(expandPct(s))
 	if strings.HasPrefix(s, `"`) {
 		if i := strings.Index(s[1:], `"`); i >= 0 {
-			return s[1 : i+1]
+			s = s[1 : i+1]
+		} else {
+			s = strings.Trim(s, `"`)
 		}
-		return strings.Trim(s, `"`)
+	} else if i := strings.Index(strings.ToLower(s), ".exe"); i >= 0 {
+		s = s[:i+4] // path may contain spaces: cut after ".exe"
 	}
 	s = strings.TrimPrefix(s, `\??\`)
-	if i := strings.Index(strings.ToLower(s), ".exe"); i >= 0 {
-		return s[:i+4] // path may contain spaces: cut after ".exe"
+	switch {
+	case len(s) > 12 && strings.EqualFold(s[:12], `\SystemRoot\`):
+		return os.Getenv("SystemRoot") + s[11:]
+	case s != "" && !strings.HasPrefix(s, `\`) && !(len(s) > 1 && s[1] == ':'):
+		return os.Getenv("SystemRoot") + `\` + s // the kernel resolves a relative driver path from the Windows folder
 	}
 	return s
 }

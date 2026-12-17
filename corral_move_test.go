@@ -302,3 +302,43 @@ func TestCorral_UndoRefusesOverwrite(t *testing.T) {
 		t.Error("item moved despite refusal")
 	}
 }
+
+// CV-CORRAL-4 AC3: a locked dll fails the run, everything goes back, and the error names the holder.
+// Restart Manager is asked about the failed item only, not the whole root.
+func TestCorral_LockedItemNamesHolder(t *testing.T) {
+	resetCorrals(t)
+	root, items := corralRoot(t, 5)
+	locked := filepath.Join(root, items[len(items)-1])
+	lockOpen(t, locked) // Go opens without share-delete, so the rename fails
+	var asked []string
+	old := rmHolders
+	rmHolders = func(files []string) ([]rmHolder, error) {
+		asked = files
+		return []rmHolder{{4242, "Locker App", ""}}, nil
+	}
+	t.Cleanup(func() { rmHolders = old })
+	out, err := runCorral("--cluster", "Foo", "--root", root, "--yes")
+	if err == nil || !strings.Contains(err.Error(), "[4242] Locker App") || !strings.Contains(err.Error(), "nothing was moved") {
+		t.Fatalf("err %v out %s", err, out)
+	}
+	if len(asked) != 1 || !strings.EqualFold(asked[0], locked) {
+		t.Errorf("asked about %v, want only %s", asked, locked)
+	}
+	allIn(t, root, items)
+	if s := corralStates(t); len(s) != 1 || s[0] != stRolledBack {
+		t.Errorf("states %v", s)
+	}
+}
+
+// CV-CORRAL-4 AC4: no holder found: the error is the same as before, with no "held by" text.
+func TestCorral_LockedItemNoHolderSameError(t *testing.T) {
+	resetCorrals(t)
+	root, items := corralRoot(t, 5)
+	lockOpen(t, filepath.Join(root, items[len(items)-1]))
+	fakeRM(t, nil, nil)
+	_, err := runCorral("--cluster", "Foo", "--root", root, "--yes")
+	if err == nil || strings.Contains(err.Error(), "held by") || !strings.HasSuffix(err.Error(), "(nothing was moved)") {
+		t.Fatalf("err %v", err)
+	}
+	allIn(t, root, items)
+}

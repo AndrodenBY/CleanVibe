@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | move |
 | **Labels** | safety, windows, data-integrity |
-| **Status** | In Review
+| **Status** | Done
 | **Source** | `reports/freemove.md` §4, §6.3–6.4; `reports/steammover.md` §6.2, §6.8 |
 | **Depends on** | CV-MOVE-1 |
 | **Files** | `move.go`, `move_copy.go`, `move_test.go` |

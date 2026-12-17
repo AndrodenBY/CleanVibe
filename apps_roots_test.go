@@ -17,7 +17,7 @@ func rootsEnv(t *testing.T, lines ...string) (home string) {
 	t.Helper()
 	home = t.TempDir()
 	t.Setenv("CLEANVIBE_HOME", home)
-	t.Setenv("SystemDrive", "Z:")
+	clSetenv(t, "SystemDrive", "Z:")
 	old := fixedDrivesFn
 	oldR := rootsFile
 	t.Cleanup(func() { fixedDrivesFn, rootsFile = old, oldR })
@@ -44,7 +44,7 @@ func TestApps_RootsFileFollowsHome(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 	t.Setenv("CLEANVIBE_HOME", "")
-	t.Setenv("APPDATA", `X:\ad`)
+	clSetenv(t, "APPDATA", `X:\ad`)
 	if got := defaultRootsFile(); got != `X:\ad\CleanVibe\roots.txt` {
 		t.Errorf("got %s", got)
 	}
@@ -154,10 +154,10 @@ func TestApps_UnreadableDriveOneMessage(t *testing.T) {
 func TestApps_SystemRootsRefused(t *testing.T) {
 	root := t.TempDir()
 	pf, up, win := tmkdir(t, root, "Program Files"), tmkdir(t, root, "User"), tmkdir(t, root, "Windows")
-	t.Setenv("ProgramFiles", pf)
-	t.Setenv("ProgramFiles(x86)", pf+" (x86)")
-	t.Setenv("USERPROFILE", up)
-	t.Setenv("WINDIR", win)
+	clSetenv(t, "ProgramFiles", pf)
+	clSetenv(t, "ProgramFiles(x86)", pf+" (x86)")
+	clSetenv(t, "USERPROFILE", up)
+	clSetenv(t, "WINDIR", win)
 	ok := tmkdir(t, root, "D", "Apps")
 	vn := filepath.VolumeName(root)
 	rootsEnv(t, vn+`\`, vn, pf, pf+" (x86)", up, win, filepath.Join(win, "System32"), `relative\path`, ok, `%NOPE%\x`)

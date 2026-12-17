@@ -133,10 +133,11 @@ func TestMain(m *testing.M) {
 // e2eEnv is one test sandbox: own journal folder, own app folders.
 type e2eEnv struct {
 	t      *testing.T
-	local  string // fake LOCALAPPDATA (journal lives here)
-	src    string // app folder
-	dst    string // target (does not exist yet)
-	regKey string // temp uninstall key, relative to HKCU
+	local  string    // fake LOCALAPPDATA (journal lives here)
+	src    string    // app folder
+	dst    string    // target (does not exist yet)
+	regKey string    // temp uninstall key, relative to HKCU
+	child  *e2eChild // set by startBin, watched by waitState
 }
 
 func newE2E(t *testing.T) *e2eEnv {
@@ -299,28 +300,53 @@ func e2eIsPlainDir(p string) bool {
 	return err == nil && st.IsDir() && !isJunction(p)
 }
 
+// e2eChild is a cleanvibe.exe started in the background. Read out only after done is closed.
+type e2eChild struct {
+	cmd  *exec.Cmd
+	out  bytes.Buffer
+	done chan struct{}
+}
+
+// stop kills the child and waits until it is gone, so its lock is free after this.
+func (c *e2eChild) stop() { c.cmd.Process.Kill(); <-c.done }
+
 // startBin starts cleanvibe.exe in the background (same env as run) and kills it at test end.
-func (e *e2eEnv) startBin(env []string, args ...string) *exec.Cmd {
+// waitState watches it and fails at once if it exits early.
+func (e *e2eEnv) startBin(env []string, args ...string) *e2eChild {
 	e.t.Helper()
-	c := exec.Command(e2eBinary(e.t), args...)
-	c.Env = append(append(os.Environ(), "LOCALAPPDATA="+e.local), env...)
-	if err := c.Start(); err != nil {
+	c := &e2eChild{cmd: exec.Command(e2eBinary(e.t), args...), done: make(chan struct{})}
+	c.cmd.Env = append(append(os.Environ(), "LOCALAPPDATA="+e.local), env...)
+	c.cmd.Stdout, c.cmd.Stderr = &c.out, &c.out
+	if err := c.cmd.Start(); err != nil {
 		e.t.Fatal(err)
 	}
-	e.t.Cleanup(func() { c.Process.Kill(); c.Wait() })
+	go func() { c.cmd.Wait(); close(c.done) }()
+	e.child = c
+	e.t.Cleanup(c.stop)
 	return c
 }
 
 // waitState waits until the journal holds a record in this state.
+// If the startBin child exits first, it fails at once with the child's output.
 func (e *e2eEnv) waitState(state string) {
 	e.t.Helper()
-	for i := 0; i < 200; i++ {
+	start := time.Now()
+	for time.Since(start) < 10*time.Second {
 		for _, s := range e.states() {
 			if s == state {
+				e.t.Logf("reached %q after %v", state, time.Since(start))
 				return
+			}
+		}
+		if e.child != nil {
+			select {
+			case <-e.child.done:
+				e.t.Fatalf("child exited (%v) after %v before journal reached %q, output:\n%s",
+					e.child.cmd.ProcessState, time.Since(start), state, e.child.out.String())
+			default:
 			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	e.t.Fatalf("journal never reached state %q", state)
+	e.t.Fatalf("journal never reached state %q after %v, states %v", state, time.Since(start), e.states())
 }

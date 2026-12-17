@@ -23,9 +23,9 @@ func mk(t *testing.T, p string, size int) {
 // onCRun runs `apps --on-c` against fake registry apps and a fake LOCALAPPDATA.
 func onCRun(t *testing.T, la string, reg []appInfo, offC func(string) bool, args ...string) (string, error) {
 	t.Helper()
-	t.Setenv("LOCALAPPDATA", la)
-	t.Setenv("USERPROFILE", t.TempDir()) // CV-APPS-13: no real giants in the report
-	t.Setenv("PROGRAMDATA", t.TempDir())
+	clSetenv(t, "LOCALAPPDATA", la)
+	clSetenv(t, "USERPROFILE", t.TempDir()) // CV-APPS-13: no real giants in the report
+	clSetenv(t, "PROGRAMDATA", t.TempDir())
 	oi, oo, os_ := installedAppsFn, offCFn, listServicesFn
 	t.Cleanup(func() { installedAppsFn, offCFn, listServicesFn = oi, oo, os_ })
 	installedAppsFn = func() []appInfo { return reg }
@@ -145,6 +145,62 @@ func TestApps_OnCSortAndArgs(t *testing.T) {
 	}
 	if _, err := onCRun(t, la, nil, nil, "--x"); err == nil {
 		t.Error("want error for extra argument")
+	}
+}
+
+// CV-APPS-15 AC1-AC4, AC6: each app gets its install kind in text and --json.
+func TestApps_OnCKindLabels(t *testing.T) {
+	la := t.TempDir()
+	mk(t, filepath.Join(la, "Sq", "Update.exe"), 10)
+	mk(t, filepath.Join(la, "Sq", "app-1.0.0", "sq.exe"), 10)
+	mk(t, filepath.Join(la, "Programs", "El", "resources", "app-update.yml"), 10)
+	mk(t, filepath.Join(la, "Programs", "Plain", "p.exe"), 10)
+	msiDir := filepath.Join(t.TempDir(), "MsiApp")
+	mk(t, filepath.Join(msiDir, "m.exe"), 10)
+	reg := []appInfo{{Name: "MsiApp", Dir: msiDir, MSI: true}}
+	out, err := onCRun(t, la, reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, kind := range map[string]string{"Sq": "squirrel", "El": "electron", "MsiApp": "msi", "Plain": "win32"} {
+		if !strings.Contains(lineOf(out, name), kind) {
+			t.Errorf("%s: want kind %s: %s", name, kind, out)
+		}
+	}
+	js, _ := onCRun(t, la, reg, nil, "--json")
+	if !strings.Contains(js, `"kind":"msi"`) || !strings.Contains(js, `"kind":"squirrel"`) {
+		t.Errorf("want kind in --json: %s", js)
+	}
+}
+
+// CV-APPS-15 AC5 (negative): a blocker keeps SYSTEM-BOUND, and the kind stays the install kind.
+func TestApps_OnCKindKeepsTier(t *testing.T) {
+	la := t.TempDir()
+	mk(t, filepath.Join(la, "Programs", "Drv", "x.sys"), 10)
+	mk(t, filepath.Join(la, "Programs", "Drv", "resources", "app-update.yml"), 10)
+	out, _ := onCRun(t, la, nil, nil)
+	if l := lineOf(out, "Drv"); !strings.Contains(l, "SYSTEM-BOUND") || !strings.Contains(l, "electron") {
+		t.Errorf("want SYSTEM-BOUND and kind electron: %s", out)
+	}
+}
+
+// CV-APPS-15: squirrel wins over electron and msi; msi wins over win32.
+func TestApps_OnCKindOrder(t *testing.T) {
+	d := t.TempDir()
+	if k := installKind(d, false); k != "win32" {
+		t.Errorf("empty folder: %s", k)
+	}
+	if k := installKind(d, true); k != "msi" {
+		t.Errorf("msi: %s", k)
+	}
+	mk(t, filepath.Join(d, "resources", "app-update.yml"), 1)
+	if k := installKind(d, true); k != "electron" {
+		t.Errorf("electron before msi: %s", k)
+	}
+	mk(t, filepath.Join(d, "Update.exe"), 1)
+	mk(t, filepath.Join(d, "app-2.0", "a.exe"), 1)
+	if k := installKind(d, true); k != "squirrel" {
+		t.Errorf("squirrel first: %s", k)
 	}
 }
 

@@ -134,7 +134,7 @@ func TestRules_UserRulesMerge(t *testing.T) { // CV-CLEAN-2 AC4, AC5
 // CV-QA-7: was TestUserRulesFileBadIsWarning.
 func TestRules_UserRulesFileBadIsWarning(t *testing.T) {
 	app := t.TempDir()
-	t.Setenv("APPDATA", app)
+	clSetenv(t, "APPDATA", app)
 	os.MkdirAll(filepath.Join(app, "CleanVibe"), 0o755)
 	os.WriteFile(filepath.Join(app, "CleanVibe", "rules.json"), []byte(`[{"id":"q","name":"Q","kind":"bad","paths":["x"]}]`), 0o644)
 	rules, warn, err := clLoadRules()

@@ -103,7 +103,7 @@ func TestOrphans_PathOwnerBadSegments(t *testing.T) {
 func TestOrphans_PathOwnerSkipsWindowsDir(t *testing.T) {
 	win := t.TempDir()
 	ttouch(t, filepath.Join(win, "System32", "uv.exe"))
-	t.Setenv("WINDIR", win)
+	clSetenv(t, "WINDIR", win)
 	t.Setenv("PATH", filepath.Join(win, "System32"))
 	if m := pathOwners(); len(m) != 0 {
 		t.Errorf("Windows folders must be skipped, got %v", m)

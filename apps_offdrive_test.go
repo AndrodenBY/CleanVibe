@@ -13,8 +13,8 @@ import (
 func offDriveFake(t *testing.T, entries func(dir string) []rawEntry) (appDir, local string) {
 	t.Helper()
 	root := t.TempDir()
-	t.Setenv("SystemDrive", "Z:") // temp folders are then off-drive, like D:
-	t.Setenv("WINDIR", `Z:\Windows`)
+	clSetenv(t, "SystemDrive", "Z:") // temp folders are then off-drive, like D:
+	clSetenv(t, "WINDIR", `Z:\Windows`)
 	appDir = tmkdir(t, root, "Apps", "Obsidian")
 	local = tmkdir(t, root, "Local")
 	ttouch(t, filepath.Join(local, "Obsidian", "a.txt"))

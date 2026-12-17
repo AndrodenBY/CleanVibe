@@ -112,8 +112,7 @@ func TestMove_E2E_LockContention(t *testing.T) {
 	}
 
 	// AC3: kill the holder, the next run gets the lock and recovers the record.
-	holder.Process.Kill()
-	holder.Wait()
+	holder.stop()
 	out, code := e.run(nil, "undo")
 	if code != 0 || !strings.Contains(out, "recovering unfinished move") {
 		t.Fatalf("recovery after kill: code %d, out %q", code, out)

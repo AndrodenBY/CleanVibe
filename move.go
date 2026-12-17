@@ -207,6 +207,105 @@ func moveCtx(ctx context.Context, src, dst string) error {
 	return nil
 }
 
+// moveArgs holds the parsed `move` command line.
+type moveArgs struct {
+	dryRun, force, keepBackup, updateRegistry bool
+	pos                                       []string
+}
+
+// parseMoveArgs accepts the move flags in any position. "--" ends the flags; after it every
+// argument is a path. Before it, an argument that starts with "-" and is no known flag is an error.
+// The caller checks the number of paths.
+func parseMoveArgs(a []string) (m moveArgs, err error) {
+	for i, s := range a {
+		switch {
+		case s == "--":
+			m.pos = append(m.pos, a[i+1:]...)
+			return m, nil
+		case s == "--dry-run":
+			m.dryRun = true
+		case s == "--force":
+			m.force = true
+		case s == "--keep-backup":
+			m.keepBackup = true
+		case s == "--update-registry":
+			m.updateRegistry = true
+		case strings.HasPrefix(s, "-"):
+			return m, fmt.Errorf("unknown flag %q for move (put \"--\" before a path that starts with -)", s)
+		default:
+			m.pos = append(m.pos, s)
+		}
+	}
+	return m, nil
+}
+
+// moveDryRun runs the read-only checks of moveCtx and prints the planned steps. It takes no
+// lock, does not recover, does not probe, writes no journal record and changes no folder.
+func moveDryRun(src, dst string) error {
+	src, dst = filepath.Clean(src), filepath.Clean(dst)
+	fmt.Println("dry run: nothing is changed")
+	rs, err := loadJournal()
+	if err != nil {
+		return err
+	}
+	for _, r := range rs {
+		if !r.final() {
+			fmt.Println("warning: unfinished move records exist, a real run would recover them first")
+			break
+		}
+	}
+	if err := preflight(src, dst); err != nil {
+		return err
+	}
+	if src, err = finalPath(src); err != nil {
+		return err
+	}
+	if dst, err = finalPath(dst); err != nil {
+		return err
+	}
+	if err := checkNotRunning(src); err != nil {
+		return err
+	}
+	if !forceMove {
+		fmt.Println("blockers: none")
+	}
+	if h := lockHolders(src); h != "" {
+		fmt.Printf("warning: files are in use, a real run would stop:%s\n", h)
+	} else {
+		fmt.Println("lock holders: none found")
+	}
+	reg := "record InstallLocation entries (value kept)"
+	if updateRegistry {
+		reg = "rewrite InstallLocation to " + dst
+	}
+	if sameVolume(src, dst) {
+		fmt.Println("mode: rename (same drive, no copy, no extra space)")
+		fmt.Printf("planned steps:\n  1. journal record\n  2. rename %s -> %s\n  3. junction %s -> %s\n  4. %s\n", src, dst, src, dst, reg)
+		return nil
+	}
+	size := dirSize(src)
+	linked, extra, unknown := hardLinks(src)
+	fmt.Printf("hard-link extra: %s (%d hard-linked files", human(extra), linked)
+	if unknown > 0 {
+		fmt.Printf(", %d not checked", unknown)
+	}
+	fmt.Println(")")
+	size += extra
+	fmt.Printf("space needed: %s\n", human(needBytes(size)))
+	if err := checkSpace(dst, size); err != nil {
+		return err
+	}
+	old := src + ".cleanvibe-old"
+	cleanup := "remove " + old
+	if keepBackup {
+		cleanup = "keep " + old
+	}
+	fmt.Println("mode: copy (different drive)")
+	fmt.Printf("planned steps:\n  [1/4] journal record, rename probe of %s\n  [2/4] copy %s -> %s and verify\n  [3/4] rename %s -> %s, junction %s -> %s\n  [4/4] %s, %s\n",
+		src, src, dst, src, old, src, dst, reg, cleanup)
+	return nil
+}
+
 // probeSuffix names the folder during the probe. Recovery renames it back (see rollback).
 const probeSuffix = ".cleanvibe-probe"
 

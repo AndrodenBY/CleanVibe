@@ -93,7 +93,7 @@ func TestOrphans_CleanYesReleasesLock(t *testing.T) {
 func TestClean_E2ELockContention(t *testing.T) {
 	e := newE2E(t)
 	e.register()
-	holder := e.startBin([]string{"CLEANVIBE_FORCE_COPY=1", "CLEANVIBE_HOLD_AT=after-copied"}, "move", e.src, e.dst)
+	e.startBin([]string{"CLEANVIBE_FORCE_COPY=1", "CLEANVIBE_HOLD_AT=after-copied"}, "move", e.src, e.dst)
 	e.waitState("copied")
 	jp := filepath.Join(e.local, "cleanvibe", "moves.json")
 	before, _ := os.ReadFile(jp)
@@ -113,6 +113,4 @@ func TestClean_E2ELockContention(t *testing.T) {
 	if after, _ := os.ReadFile(jp); string(after) != string(before) {
 		t.Fatal("read-only run changed the journal")
 	}
-	holder.Process.Kill()
-	holder.Wait()
 }

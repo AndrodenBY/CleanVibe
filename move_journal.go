@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Journal states. done, undone and rolledback are final.
+// Journal states. done, undone and rolledback are final. A retired record is stored as undone (record.Retired).
 const (
 	stCopying    = "copying" // before the first byte moves
 	stCopied     = "copied"  // copy verified, source untouched
@@ -41,10 +41,30 @@ type record struct {
 	PID        int         `json:"pid"`
 	Time       string      `json:"time"`
 	Reg        []regChange `json:"reg,omitempty"`
+	// Retired (CV-MOVE-23) is the reason doctor --resolve retired a done record. The state is then
+	// "undone", so a binary that predates "retired" also reads the record as final and leaves it alone.
+	Retired string `json:"retired,omitempty"`
 }
+
+// stRetired is the state shown for a record with Retired set. The journal stores it as undone.
+const stRetired = "retired"
 
 func (r *record) final() bool {
 	return r.State == stDone || r.State == stUndone || r.State == stRolledBack
+}
+
+// status is the state to show: "retired" for a retired record, else State.
+func (r *record) status() string {
+	if r.Retired != "" {
+		return stRetired
+	}
+	return r.State
+}
+
+// retire marks a done record as replaced by doctor --resolve and saves it.
+func (r *record) retire(reason string) {
+	r.Retired = reason
+	r.set(stUndone)
 }
 
 // journalPath is a var so tests can point it at a temp file.
@@ -315,7 +335,7 @@ func undo(args []string) error {
 			return err
 		}
 		for _, r := range rs {
-			fmt.Printf("%-10s  %s -> %s\n", r.State, r.Src, r.Dst)
+			fmt.Printf("%-10s  %s -> %s\n", r.status(), r.Src, r.Dst)
 		}
 		return nil
 	}

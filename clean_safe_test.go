@@ -142,8 +142,8 @@ func TestClean_DetectSkipsJunction(t *testing.T) { // CV-SCAN-1 AC2
 	clWrite(t, filepath.Join(other, "Cache", "f.bin"), "12345")
 	clWrite(t, filepath.Join(local, "App", "Cache", "f.bin"), "12345")
 	clJunction(t, filepath.Join(local, "Lnk"), other)
-	t.Setenv("LOCALAPPDATA", local)
-	t.Setenv("APPDATA", "")
+	clSetenv(t, "LOCALAPPDATA", local)
+	clSetenv(t, "APPDATA", "")
 	items := clDetectItems(nil, nil)
 	if len(items) != 1 || !strings.HasSuffix(items[0].Name, `App\Cache`) {
 		for _, i := range items {
@@ -321,7 +321,7 @@ func TestClean_DeniedEnvRoot83(t *testing.T) { // AC1 (+ negative)
 	prof := filepath.Join(t.TempDir(), "A Long Profile Name")
 	os.MkdirAll(filepath.Join(prof, "Documents"), 0o755)
 	os.MkdirAll(filepath.Join(prof, "Other"), 0o755)
-	t.Setenv("USERPROFILE", clShort(t, prof))
+	clSetenv(t, "USERPROFILE", clShort(t, prof))
 	for _, p := range []string{prof, filepath.Join(prof, "Documents"), filepath.Dir(prof)} {
 		if !clDenied(p) {
 			t.Errorf("not denied with 8.3 USERPROFILE: %s", p)
@@ -337,7 +337,7 @@ func TestClean_RootViaAncestorJunctionDenied(t *testing.T) { // AC2, AC3
 	win := filepath.Join(base, "Win")
 	clWrite(t, filepath.Join(win, "System32", "drivers", "x.sys"), "x")
 	clJunction(t, filepath.Join(base, "lnk"), win)
-	t.Setenv("WINDIR", win)
+	clSetenv(t, "WINDIR", win)
 	for _, p := range []string{filepath.Join(base, "lnk", "System32", "drivers"), filepath.Join(base, "lnk")} {
 		st := (&clItem{Paths: []string{p}, mode: "dir"}).run(false, false, nil)
 		if st.Files != 0 || !clExists(filepath.Join(win, "System32", "drivers", "x.sys")) {
@@ -379,5 +379,74 @@ func TestClean_CanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction r
 	}
 	if clCanonUnder(filepath.Join(base, "j", "f"), filepath.Join(base, "real")) {
 		t.Error("lexical compare must not see through the junction")
+	}
+}
+
+// CV-CLEAN-17 AC1: cost of one deny check for an ordinary path (no ~, so no 8.3 lookup).
+func BenchmarkClean_DeniedCheck(b *testing.B) {
+	p := filepath.Join(os.Getenv("LOCALAPPDATA"), "Temp", "some", "file.tmp")
+	b.ReportAllocs()
+	for b.Loop() {
+		if clDenied(p) {
+			b.Fatal("denied")
+		}
+	}
+}
+
+// clDenyVars are the env vars clBuildDeny reads.
+var clDenyVars = []string{"USERPROFILE", "SystemDrive", "PUBLIC", "ProgramData", "APPDATA", "LOCALAPPDATA",
+	"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "WINDIR"}
+
+// clSetenv is t.Setenv for a variable the deny table reads (CV-CLEAN-17): the table is rebuilt now,
+// and again after the old value comes back.
+func clSetenv(t testing.TB, k, v string) {
+	t.Helper()
+	t.Cleanup(clResetDeny) // registered before t.Setenv, so it runs after t.Setenv restores k
+	t.Setenv(k, v)
+	clResetDeny()
+}
+
+func TestClean_DenyTableFollowsSetenv(t *testing.T) { // CV-CLEAN-17 AC3
+	real := os.Getenv("LOCALAPPDATA")
+	a, b := t.TempDir(), t.TempDir()
+	if !clDenied(real) {
+		t.Fatal("real LOCALAPPDATA not denied")
+	}
+	t.Run("set", func(t *testing.T) {
+		clSetenv(t, "LOCALAPPDATA", a)
+		if !clDenied(a) || clDenied(b) {
+			t.Fatalf("after set to a: a=%v b=%v", clDenied(a), clDenied(b))
+		}
+		clSetenv(t, "LOCALAPPDATA", b)
+		if clDenied(a) || !clDenied(b) {
+			t.Fatalf("after set to b: a=%v b=%v", clDenied(a), clDenied(b))
+		}
+	})
+	if clDenied(b) || !clDenied(real) {
+		t.Errorf("table not rebuilt after restore: b=%v real=%v", clDenied(b), clDenied(real))
+	}
+}
+
+func TestClean_DenyTableSkipsEmptyEnv(t *testing.T) { // CV-CLEAN-17 AC4
+	for _, v := range []string{"", ".", `C:\`, "C:"} {
+		t.Run(v, func(t *testing.T) {
+			for _, k := range clDenyVars {
+				clSetenv(t, k, v)
+			}
+			tab := clDenyRoots()
+			for _, r := range append(append(append([]string{tab.win}, tab.exact...), tab.trees...), tab.allow...) {
+				if r != "" && (len(r) <= 3 || strings.HasPrefix(r, ".")) {
+					t.Errorf("table holds %q", r)
+				}
+			}
+			for _, p := range []string{`C:\`, `D:\`, `C:`, "relative", "", "."} {
+				if !clDenied(p) {
+					t.Errorf("%q allowed with env %q", p, v)
+				}
+			}
+			if clDenied(`C:\cvtest\a`) { // nothing else is protected: the table is empty, not broken
+				t.Errorf("plain path denied with env %q", v)
+			}
+		})
 	}
 }

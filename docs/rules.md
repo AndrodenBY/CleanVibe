@@ -153,6 +153,12 @@ A broken **user** file does not stop CleanVibe. It prints `warning: <file> ignor
 
 Existing `PendingFileRenameOperations` entries are not read or changed.
 
+## Detected folders and --recycle
+
+- `clean --recycle` needs `--all`. Only detected folders go to the Recycle Bin. Rule folders always delete permanently. Without `--all`, `clean --recycle` stops with exit code 2.
+- The report shows the verb for each item: "freed" for rule folders, "recycled" for detected folders. The Total line splits the two amounts, for example `Total: freed 2.0 KB (deleted permanently) and recycled 1.0 KB`. The `--json` totals keep `bytes` as the full amount and add `recycled_bytes` for the recycled part.
+- A detected folder that belongs to an installed app is skipped while one of that app's exe files runs.
+
 ## Recycle Bin quota
 
 `clean --recycle` and `orphans --clean --yes` check the Recycle Bin of each volume before they send anything. The shell deletes an item for good when it does not fit, so CleanVibe skips it instead:

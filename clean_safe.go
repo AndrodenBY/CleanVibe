@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -206,6 +207,64 @@ func (o *clOpts) flush(st *clStats) {
 
 var clWinAllow = []string{"Temp", "SoftwareDistribution", "SoftwareDistribution.old", "Minidump", "Prefetch", "Logs", "LiveKernelReports", "memory.dmp"}
 
+// clDenyTable holds the protected roots in the clNorm form. CV-CLEAN-17: built once, not per file.
+type clDenyTable struct {
+	exact []string // denied, with every parent
+	trees []string // denied as whole trees (Program Files)
+	win   string   // denied as a tree except allow; "" when WINDIR is unusable
+	allow []string // WINDIR subfolders from clWinAllow
+}
+
+var clDenyTab atomic.Pointer[clDenyTable]
+
+// clResetDeny drops the table: the next clDenied call reads the env vars again.
+func clResetDeny() { clDenyTab.Store(nil) }
+
+func clDenyRoots() *clDenyTable {
+	if t := clDenyTab.Load(); t != nil {
+		return t
+	}
+	t := clBuildDeny()
+	clDenyTab.Store(t)
+	return t
+}
+
+func clBuildDeny() *clDenyTable {
+	env := func(k string) string { return clNorm(os.Getenv(k)) }   // same form as p: 8.3 expanded
+	valid := func(s string) bool { return s != "." && len(s) > 3 } // empty, "." or a drive root never goes in
+	t := &clDenyTable{}
+	prof := env("USERPROFILE")
+	exact := []string{env("SystemDrive") + `\`, env("PUBLIC"), env("ProgramData"), env("APPDATA"), env("LOCALAPPDATA"), filepath.Dir(env("LOCALAPPDATA"))}
+	if valid(prof) {
+		exact = append(exact, prof)
+		for _, s := range []string{"Documents", "Desktop", "Downloads", "Pictures", "Videos", "Music", "OneDrive", "AppData"} {
+			exact = append(exact, strings.ToLower(filepath.Join(prof, s)))
+		}
+	}
+	for _, e := range exact {
+		if valid(e) {
+			t.exact = append(t.exact, e)
+		}
+	}
+	for _, k := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
+		if r := env(k); valid(r) {
+			t.trees = append(t.trees, r)
+		}
+	}
+	if w := env("WINDIR"); valid(w) {
+		t.win = w
+		for _, a := range clWinAllow {
+			t.allow = append(t.allow, strings.ToLower(filepath.Join(w, a)))
+		}
+	}
+	return t
+}
+
+// clNormUnder: p is root or below it. Both are already in the clNorm form, so nothing is copied.
+func clNormUnder(p, root string) bool {
+	return strings.HasPrefix(p, root) && (len(p) == len(root) || p[len(root)] == '\\')
+}
+
 // clDenied: true when deleting p could remove a protected folder.
 // Exact folders and their parents are denied; Program Files and Windows are denied as whole trees
 // (Windows keeps a short allow list).
@@ -217,29 +276,20 @@ func clDenied(p string) bool {
 	if len(p) <= 3 { // drive root
 		return true
 	}
-	env := func(k string) string { return clNorm(os.Getenv(k)) } // same form as p: 8.3 expanded
-	valid := func(s string) bool { return s != "." && len(s) > 3 }
-	prof := env("USERPROFILE")
-	exact := []string{env("SystemDrive") + `\`, env("PUBLIC"), env("ProgramData"), env("APPDATA"), env("LOCALAPPDATA"), filepath.Dir(env("LOCALAPPDATA"))}
-	if valid(prof) {
-		exact = append(exact, prof)
-		for _, s := range []string{"Documents", "Desktop", "Downloads", "Pictures", "Videos", "Music", "OneDrive", "AppData"} {
-			exact = append(exact, strings.ToLower(filepath.Join(prof, s)))
-		}
-	}
-	for _, e := range exact {
-		if valid(e) && (p == e || strings.HasPrefix(e, p+`\`)) { // p is e or a parent of e
+	t := clDenyRoots()
+	for _, e := range t.exact {
+		if clNormUnder(e, p) { // p is e or a parent of e
 			return true
 		}
 	}
-	for _, k := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
-		if t := env(k); valid(t) && underOrEq(p, t) {
+	for _, r := range t.trees {
+		if clNormUnder(p, r) {
 			return true
 		}
 	}
-	if w := env("WINDIR"); valid(w) && underOrEq(p, w) {
-		for _, a := range clWinAllow {
-			if underOrEq(p, filepath.Join(w, a)) {
+	if t.win != "" && clNormUnder(p, t.win) {
+		for _, a := range t.allow {
+			if clNormUnder(p, a) {
 				return false
 			}
 		}

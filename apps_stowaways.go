@@ -24,6 +24,7 @@ type stowaway struct {
 	Name string `json:"name"`
 	Dir  string `json:"dir"`
 	Tier string `json:"tier"`
+	Kind string `json:"kind"`
 	Note string `json:"note,omitempty"`
 	Size int64  `json:"size"`
 }
@@ -103,6 +104,19 @@ func classifyTier(dir string) (tier, note string) {
 	return "SAFE", ""
 }
 
+// installKind labels how the app was installed (CV-APPS-15). Report only: it never changes the tier.
+func installKind(dir string, msi bool) string {
+	switch {
+	case squirrelRoot(dir) == dir:
+		return "squirrel"
+	case electronUpdater(dir):
+		return "electron"
+	case msi:
+		return "msi"
+	}
+	return "win32"
+}
+
 func stowaways() []stowaway {
 	var res []stowaway
 	seen := map[string]bool{}
@@ -120,7 +134,7 @@ func stowaways() []stowaway {
 		}
 		seen[k] = true
 		tier, note := classifyTier(dir)
-		res = append(res, stowaway{a.Name, dir, tier, note, dirSize(dir)})
+		res = append(res, stowaway{a.Name, dir, tier, installKind(dir, a.MSI), note, dirSize(dir)})
 	}
 	sort.SliceStable(res, func(i, j int) bool { return res[i].Size > res[j].Size })
 	return res
@@ -134,7 +148,7 @@ func onCCmd(args []string, w io.Writer) error {
 		return fmt.Errorf("unknown argument %q. %s", args[0], onCUsage)
 	}
 	for _, s := range stowaways() {
-		fmt.Fprintf(w, "%10s  %-12s  %-40.40s  %s\n", human(s.Size), s.Tier, s.Name, s.Dir)
+		fmt.Fprintf(w, "%10s  %-12s  %-8s  %-40.40s  %s\n", human(s.Size), s.Tier, s.Kind, s.Name, s.Dir)
 		if s.Note != "" {
 			fmt.Fprintf(w, "            %s\n", s.Note)
 		}

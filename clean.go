@@ -174,7 +174,8 @@ func clDetectItems(known []string, keep []string) []*clItem {
 			}
 			seen[k] = true
 			if !covered {
-				it := &clItem{ID: "detected", Name: p, Kind: "detected", Paths: []string{p}, mode: "dir"}
+				// Exes of the owning app: clPlan skips the folder while that app runs (shared index, built once).
+				it := &clItem{ID: "detected", Name: p, Kind: "detected", Exes: clOwnerExes(p), Paths: []string{p}, mode: "dir"}
 				it.measure(keep)
 				if it.Size > 0 {
 					out = append(out, it)
@@ -214,6 +215,7 @@ type clReport struct {
 	Items  []*clItem `json:"items"`
 	Totals struct {
 		Bytes     int64 `json:"bytes"`
+		Recycled  int64 `json:"recycled_bytes,omitempty"` // part of Bytes sent to the Recycle Bin
 		Files     int   `json:"files"`
 		Locked    int   `json:"locked"`
 		Errors    int   `json:"errors"`
@@ -261,7 +263,7 @@ func clExecute(items []*clItem, f clFlagSet, env clEnv) clReport {
 	for _, it := range items {
 		if it.Skip == "" && f.yes {
 			it.reclaim, it.onReboot = f.reclaim, f.onReboot && env.Elevated
-			it.clStats = it.run(false, f.recycle && it.Kind == "detected", env.Keep)
+			it.clStats = it.run(false, clRecycles(it, f), env.Keep)
 		}
 		if it.Skip != "" {
 			rep.Totals.Skipped++
@@ -269,6 +271,9 @@ func clExecute(items []*clItem, f clFlagSet, env clEnv) clReport {
 		}
 		rep.Items = append(rep.Items, it)
 		rep.Totals.Bytes += it.Size
+		if clRecycles(it, f) {
+			rep.Totals.Recycled += it.Size
+		}
 		rep.Totals.Files += it.Files
 		rep.Totals.Locked += it.Locked
 		rep.Totals.Errors += it.Errors
@@ -281,16 +286,13 @@ func clExecute(items []*clItem, f clFlagSet, env clEnv) clReport {
 	return rep
 }
 
+// clRecycles tells if the item goes to the Recycle Bin. Only detected folders do: rules always delete.
+func clRecycles(it *clItem, f clFlagSet) bool { return f.recycle && it.Kind == "detected" }
+
 func clRenderClean(w io.Writer, rep clReport, f clFlagSet) {
-	verb := "would free"
-	if f.recycle {
-		verb = "would recycle"
-	}
+	free, recycle := "would free", "would recycle"
 	if !rep.DryRun {
-		verb = "freed"
-		if f.recycle {
-			verb = "recycled"
-		}
+		free, recycle = "freed", "recycled"
 	}
 	for _, it := range rep.Items {
 		if it.Skip != "" {
@@ -299,6 +301,10 @@ func clRenderClean(w io.Writer, rep clReport, f clFlagSet) {
 		}
 		if it.Size == 0 && it.Files == 0 && it.Locked == 0 && it.Errors == 0 {
 			continue
+		}
+		verb := free
+		if clRecycles(it, f) {
+			verb = recycle
 		}
 		fmt.Fprintf(w, "%-13s %10s  %6d files  %s%s\n", verb, human(it.Size), it.Files, it.Name, clNotes(it))
 		if f.verbose {
@@ -311,7 +317,11 @@ func clRenderClean(w io.Writer, rep clReport, f clFlagSet) {
 		}
 	}
 	t := rep.Totals
-	fmt.Fprintf(w, "\nTotal: %s %s in %d files. Locked: %d. Errors: %d. Skipped: %d.\n", verb, human(t.Bytes), t.Files, t.Locked, t.Errors, t.Skipped)
+	sum := free + " " + human(t.Bytes)
+	if t.Recycled > 0 {
+		sum = fmt.Sprintf("%s %s (deleted permanently) and %s %s", free, human(t.Bytes-t.Recycled), recycle, human(t.Recycled))
+	}
+	fmt.Fprintf(w, "\nTotal: %s in %d files. Locked: %d. Errors: %d. Skipped: %d.\n", sum, t.Files, t.Locked, t.Errors, t.Skipped)
 	if rep.NotIncluded > 0 {
 		fmt.Fprintf(w, "%d not-safe rules and all detected folders are not included. Use --all.\n", rep.NotIncluded)
 	}
@@ -352,6 +362,9 @@ func lockIf(yes bool) (func(), error) {
 
 func cleanCmd(args []string) error {
 	f, err := clFlags(args)
+	if err == nil && f.recycle && !f.all {
+		err = fmt.Errorf("--recycle applies only to detected folders (add --all, or omit --recycle because built-in rules always delete permanently)")
+	}
 	if err != nil {
 		clUsage(err)
 	}
