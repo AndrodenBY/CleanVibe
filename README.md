@@ -266,7 +266,7 @@ Cleaning rules live in `rules.json`. It is embedded in the program. The file at 
 - Rules marked `admin` are skipped in a normal terminal.
 - Recycle Bin support covers `detected` folders (`clean --recycle`) and orphan folders (`orphans --clean`). Rules always delete.
 - `--reclaim` empties a locked log-like file but does not delete it. It does not touch other locked files. `--on-reboot` needs admin and acts only at the next restart.
-- No installer. No license file yet (the owner has not chosen one).
+- No installer.
 
 ## Tickets and commits
 
@@ -282,3 +282,9 @@ go test -count=1 ./...
 ```
 
 `reports/` holds the research on similar tools (BleachBit, FreeMove, Steam Mover, BCUninstaller) that shaped the tickets.
+
+## License
+
+CleanVibe is licensed under the Apache License 2.0. Copyright 2026 Andrei Arakhouski. See [LICENSE](LICENSE).
+
+Some of the tools in `reports/` are GPL projects. The reports used them for ideas only. No code was copied from them.
