@@ -51,6 +51,15 @@ The script never pushes. It never runs `git add -A`. It never changes `main`.
 
 Run it once after the last merge of a wave. It runs `go test -count=1 ./...` (no `-short`) in the current checkout and prints `Total time: m:ss`. Exit code `1` on a failure.
 
+## Gate lock and retry (CV-PAR-16)
+
+Every `go test` run of `merge` (the `-short` step) and `merge -Final` takes the lock file `.par/gate.lock` (git ignores `.par/`). The file holds the PID and the start time. The script removes it at the end, also after a failure.
+
+- A second run waits up to `-WaitMinutes` (default 30). Then it exits with code `2`. In `merge`, the script first runs `git merge --abort`.
+- A lock whose PID is not running is stale. The script prints a warning and replaces it.
+- A failing test is run once more by name (`go test -run '^(TestA|TestB)$' ./...`). If the retry passes, the report says `FLAKY: <names>` and the gate passes. If it fails again, the report says `FAILED TESTS: <names>` and the gate fails.
+- A failure with no test name (build error, timeout) is not retried.
+
 ## After the wave
 
 Moving `main` forward (a fast-forward from the integration branch) is a manual step. The user approves it. The scripts do not do it.
@@ -61,7 +70,7 @@ Moving `main` forward (a fast-forward from the integration branch) is a manual s
 powershell -ExecutionPolicy Bypass -File scripts/par/merge.ps1 -SelfTest
 ```
 
-It builds a temporary git repo with a `main`, an integration branch and five ticket branches (in scope, out of scope, conflicting, unapproved, failing `-short`). It uses a fake `go`, a fake `gofmt` and a fake `scripts/test.ps1`. It does not touch the real repo, branches or worktrees. It proves AC1 to AC8 (about 20 checks). It starts many child processes: on a loaded machine it takes about 2 minutes.
+It builds a temporary git repo with a `main`, an integration branch and five ticket branches (in scope, out of scope, conflicting, unapproved, failing `-short`). It uses a fake `go`, a fake `gofmt` and a fake `scripts/test.ps1`. It does not touch the real repo, branches or worktrees. It proves AC1 to AC8 and the gate lock and retry (about 26 checks). It starts many child processes: on a loaded machine it takes about 2 minutes.
 
 ## Limits
 
