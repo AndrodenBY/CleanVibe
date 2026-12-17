@@ -32,10 +32,23 @@ The command checks them in order. If one fails, it commits nothing, names the ga
 
 | Code | Meaning |
 |---|---|
-| 0 | Committed (or the dry run passed) |
-| 1 | A gate failed. Nothing is committed. |
+| 0 | Committed and recorded in the ledger (or the dry run passed) |
+| 1 | A gate failed (nothing is committed), or the ledger could not be updated (the commit stays) |
 | 2 | Refused (no `-Approved`) or usage error |
 
 ## Self-test
 
 `scripts/par/done.ps1 -SelfTest` builds a temporary git repo and a worktree. It uses stub `go` and `gofmt` commands. It never touches the real repo.
+
+## The ledger (CV-PAR-14)
+
+After the commit, `par done` writes to the ledger `.par/state.json` of the main checkout:
+
+- `approved` gets the full SHA of the new commit. A second run adds the SHA to the list (comma separated).
+- `state` becomes `ready`.
+
+`par check <ticket>` reads `approved`, so its commits step passes with no manual edit.
+
+- A failed gate stops before the commit, so the ledger is not changed.
+- A damaged ledger does not undo the commit. The command prints `LEDGER ERROR` and the SHA, leaves the file as it is and exits with 1. Fix or remove the file, then set `approved` and `state` by hand.
+- `plan -Note` does not accept the field `approved`, so `par done` writes the entry with the shared ledger functions.
