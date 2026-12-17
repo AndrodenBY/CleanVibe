@@ -6,10 +6,12 @@
 #   1. Refuse when the current branch is main/master/-Base, is detached, or the tree has tracked changes.
 #   2. Run verify.ps1 (the `check` command). A finding stops here: nothing is merged.
 #   3. git merge --no-ff --no-commit <branch>. On a conflict: list the files, git merge --abort, stop.
-#   4. go test -count=1 -short ./... on the merged tree. On a failure: git merge --abort, stop.
+#   4. go test -count=1 -short ./... on the merged tree, under the gate lock (CV-PAR-16). On a failure: git merge --abort, stop.
 #   5. git commit --no-edit: the merge commit, nothing else.
 # It never pushes, never uses `git add -A`, never moves main. Fast-forwarding main is a manual, approved step.
-# Exit code: 0 done, 1 a finding or a failed step (tree restored), 2 a usage or setup error.
+# Gate lock (CV-PAR-16): every go test run takes .par/gate.lock. A second run waits -WaitMinutes, then exits 2.
+# A failing test is run once more by name. If it passes the second time, it is reported as flaky.
+# Exit code: 0 done, 1 a finding or a failed step (tree restored), 2 a usage or setup error (also: lock wait timeout).
 param(
     [Parameter(Position = 0)][string]$Ticket,
     [switch]$Final,
@@ -19,6 +21,7 @@ param(
     [string]$LedgerPath,
     [string]$GoCommand = 'go',
     [string]$GofmtCommand = 'gofmt',
+    [double]$WaitMinutes = 30,
     [switch]$SelfTest
 )
 $ErrorActionPreference = 'Continue'
@@ -67,6 +70,9 @@ function Invoke-SelfTest {
         Set-Content (Join-Path $tmp 'fakego.cmd') @'
 @echo off
 echo go %* >>"%~dp0calls.log"
+if exist "%~dp0repo\.par\gate.lock" echo lock-seen >>"%~dp0calls.log"
+echo %* | findstr /c:"-run" >nul && (if exist "%~dp0retry-fail.flag" (echo --- FAIL: TestFlaky ^(0.00s^)& exit /b 1) else exit /b 0)
+if exist "%~dp0fail-names.flag" (echo --- FAIL: TestFlaky ^(0.00s^)& exit /b 1)
 if exist "%~dp0fail-short.flag" (echo %* | findstr /c:"-short" >nul && exit /b 1)
 if exist "%~dp0fail-vet.flag" (echo %* | findstr /c:"vet" >nul && exit /b 1)
 exit /b 0
@@ -179,6 +185,30 @@ exit 0
         Check 'AC8 -Final runs the full suite without -short' ($r.Code -eq 0 -and ($c -contains 'go test -count=1 ./... ') -and -not ($c -match '-short'))
         Check 'AC8 -Final prints the total time' ($r.Out -match 'Total time: \d+:\d\d')
         Flag 'fail-vet' $false
+
+        Write-Host '-- gate lock'
+        $lock = Join-Path $repo '.par/gate.lock'
+        Remove-Item $log -ErrorAction SilentlyContinue
+        $r = Run-Par $self @('-Final')
+        Check 'AC1 lock exists during the gate and is gone after' ($r.Code -eq 0 -and ((Calls) -contains 'lock-seen ') -and -not (Test-Path $lock))
+        Flag 'fail-names' $true
+        Flag 'retry-fail' $true
+        $r = Run-Par $self @('-Final')
+        Check 'AC1 lock is gone after a failure' ($r.Code -eq 1 -and -not (Test-Path $lock))
+        Check 'AC5 test failing twice: gate fails and names the test' ($r.Code -eq 1 -and $r.Out -match 'FAILED TESTS: TestFlaky' -and $r.Out -cnotmatch 'FLAKY')
+        Flag 'retry-fail' $false
+        Remove-Item $log -ErrorAction SilentlyContinue
+        $r = Run-Par $self @('-Final')
+        Check 'AC4 test failing once: gate passes, report says flaky with the name' ($r.Code -eq 0 -and $r.Out -match 'FLAKY: TestFlaky' -and (@(Calls) -match 'go test -count=1 -run .*TestFlaky'))
+        Flag 'fail-names' $false
+        New-Item -ItemType Directory -Path (Split-Path $lock) -Force | Out-Null
+        Set-Content $lock "$PID`n2000-01-01T00:00:00"
+        $before = Get-Content $lock -Raw
+        $r = Run-Par $self @('-Final', '-WaitMinutes', '0.02')
+        Check 'AC2 live lock: waits, exits 2, leaves the lock alone' ($r.Code -eq 2 -and (Get-Content $lock -Raw) -eq $before)
+        Set-Content $lock "2147483000`n2000-01-01T00:00:00"
+        $r = Run-Par $self @('-Final', '-WaitMinutes', '0.02')
+        Check 'AC3 stale lock: replaced with a warning, gate runs' ($r.Code -eq 0 -and $r.Out -match 'stale' -and -not (Test-Path $lock))
     } finally {
         Remove-Item Env:PAR_FAKE_DIR -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -194,13 +224,57 @@ if (-not $RepoPath) { $RepoPath = (Get-Location).Path }
 try { $root = Get-RepoRoot -From $RepoPath } catch { Stop-Par $_.Exception.Message }
 function Invoke-Git { & git -C $root @args }
 
+# Gate lock + one retry for a load failure (CV-PAR-16). Returns the exit code, or -1 on a lock timeout.
+# ponytail: stale-lock removal is not atomic (two waiters may both replace it); PID reuse is not checked.
+function Invoke-Gate([string[]]$GoArgs) {
+    $lockDir = Join-Path $root '.par'
+    $lock = Join-Path $lockDir 'gate.lock'
+    New-Item -ItemType Directory -Path $lockDir -Force | Out-Null
+    $deadline = (Get-Date).AddMinutes($WaitMinutes)
+    $fs = $null
+    while (-not $fs) {
+        try { $fs = [IO.File]::Open($lock, 'CreateNew', 'Write', 'Read') } catch [IO.IOException] {
+            $pidTxt = try { (Get-Content -LiteralPath $lock -TotalCount 1 -ErrorAction Stop) } catch { $null }
+            if ($pidTxt -match '^\d+$' -and -not (Get-Process -Id ([int]$pidTxt) -ErrorAction SilentlyContinue)) {
+                Write-Host "WARNING: stale gate lock (PID $pidTxt is not running). Replacing it."
+                Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue
+                continue
+            }
+            if ((Get-Date) -ge $deadline) { Write-Host "LOCK TIMEOUT: another gate holds $lock (PID $pidTxt) after $WaitMinutes min."; return -1 }
+            Write-Host "== waiting for the gate lock (PID $pidTxt)"
+            Start-Sleep -Seconds 1
+        }
+    }
+    try {
+        $w = New-Object IO.StreamWriter($fs)
+        $w.WriteLine($PID); $w.WriteLine((Get-Date -Format o)); $w.Flush(); $w.Dispose()
+        Push-Location -LiteralPath $root
+        try {
+            $lines = New-Object 'System.Collections.Generic.List[string]'
+            & $GoCommand test -count=1 @GoArgs 2>&1 | ForEach-Object { Write-Host "$_"; $lines.Add("$_") }
+            $code = $LASTEXITCODE
+            if (-not $code) { return 0 }
+            $names = @($lines | ForEach-Object { if ($_ -match '^\s*--- FAIL: ([^\s/]+)') { $Matches[1] } } | Select-Object -Unique)
+            if (-not $names.Count) { return $code }
+            Write-Host "== retrying once: $($names -join ', ')"
+            & $GoCommand test -count=1 -run ('^(' + ($names -join '|') + ')$') ./...
+            if ($LASTEXITCODE) { Write-Host "FAILED TESTS: $($names -join ', ')"; return $LASTEXITCODE }
+            Write-Host "FLAKY: $($names -join ', ') failed once and passed on retry."
+            return 0
+        } finally { Pop-Location }
+    } finally {
+        $fs.Dispose()
+        Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # -Final: the full suite once, with the total time.
 if ($Final) {
     Write-Host '== final: full suite (no -short)'
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    Push-Location -LiteralPath $root
-    try { & $GoCommand test -count=1 ./...; $code = $LASTEXITCODE } finally { Pop-Location }
+    $code = Invoke-Gate @('./...')
     $sw.Stop()
+    if ($code -eq -1) { Stop-Par 'FINAL STOPPED: the gate lock is held. Nothing ran.' 2 }
     Write-Host ('Total time: {0}:{1:00}' -f [int][math]::Floor($sw.Elapsed.TotalMinutes), $sw.Elapsed.Seconds)
     if ($code) { Stop-Par 'FINAL FAILED: the full suite has a failure.' 1 }
     Write-Host 'FINAL PASSED'
@@ -255,8 +329,8 @@ if ($LASTEXITCODE) { Stop-Par "MERGE STOPPED: nothing to merge ('$Branch' is alr
 
 # 4. the -short gate on the merged tree
 Write-Host '== go test -short ./... on the merged tree'
-Push-Location -LiteralPath $root
-try { & $GoCommand test -count=1 -short ./...; $tcode = $LASTEXITCODE } finally { Pop-Location }
+$tcode = Invoke-Gate @('-short', './...')
+if ($tcode -eq -1) { Restore-Tree; Stop-Par 'MERGE STOPPED: the gate lock is held. Nothing merged.' 2 }
 if ($tcode) {
     Restore-Tree
     Stop-Par 'MERGE STOPPED: go test -short failed on the merged tree. Nothing merged.' 1
