@@ -25,7 +25,7 @@ The spike shows two real costs. First, `clDetectItems` calls `clDenied` for ever
 
 ## Acceptance criteria
 
-- [ ] **AC1** Given a tree of 210,000 files under fake LOCALAPPDATA and APPDATA, when `clDetectItems` runs, then it returns the same names, sizes and file counts as before this ticket, and it runs at least 3 times faster (measured with `SCAN_BENCH=1 go test -run TestScanBench -v`).
+- [ ] **AC1** Given a tree of 210,000 files under fake LOCALAPPDATA and APPDATA, when `clDetectItems` runs, then it returns the same names, sizes and file counts as before this ticket, and it runs at least 3 times faster (measured with `SCAN_BENCH=1 go test -run TestScan_Bench -v`).
 - [ ] **AC2** Given a path, when `clDenied` runs, then it returns the same answer as before for every path in the existing safety tests, and `BenchmarkDenied` shows fewer than 10 allocations per call.
 - [ ] **AC3** Given one command asks for the size of the same folder more than once (any case of the path), when the command runs, then the folder is walked once (a counting walker in a test proves it) and every caller gets the same number.
 - [ ] **AC4** Given many top-level folders, when the pool measures them, then at most 8 walks run at the same time and the sizes equal the serial sizes.

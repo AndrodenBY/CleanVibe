@@ -11,7 +11,7 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 |---|---|---|---|---|
 | K1 | High | **No full test run on `main` after merge `7958790`** (CORRAL-2 into main). Nobody knows if `main` is green. | **Fixed**: full `go test -count=1 ./...` passed on the merged Wave A + B tree (254–405 s per run) | G7 |
 | K2 | Medium | **Recycle quota: real shell behaviour not recorded.** The guard is built and unit-tested. The manual check on a small-quota bin (CLEAN-12 AC-T) is open. Until then "the shell deletes oversize items permanently" is an unverified premise. | Open | CV-CLEAN-12 |
-| K3 | Medium | **No real two-volume test.** Cross-drive moves are faked (`sameVolume` hook, `CLEANVIBE_FORCE_COPY`). CV-CI-6 is not merged (branch `claude/agitated-chatterjee-14e6a0`, `e3c95ac`). | Open | C1, audit A3 |
+| K3 | Medium | **No real two-volume test has run.** Cross-drive moves are faked (`sameVolume` hook, `CLEANVIBE_FORCE_COPY`). CV-CI-6 (`twovol_test.go`, `scripts/twovol.ps1`) is merged into main, but it needs an elevated shell to create a VHDX and has not run yet. `scripts/check.ps1` skips it when not elevated. | Open. CV-CI-6 is In Review until the first elevated run. | C1, audit A3 |
 | K4 | Medium | **`corral` aborts the whole run on one locked item.** Moves are rename-only, so one locked file rolls everything back. No "move everything" mode. | Reported. CV-CORRAL-4: the error now names the process that holds the item (`held by: [PID] name`). The abort stays. | G7 |
 | K5 | Medium | **`corral --scan` was never checked on real data.** This machine has no `D:` drive, no `roots.txt`, no default app folders. Downloads gave "no root dump found". | Reported | G8 |
 | K6 | Medium | **`corral --heal` is not built.** After a corral, shortcuts, `InstallLocation`, App Paths and MSI paths still point to the old place. `corral` prints a warning for MSI apps only. | Open | CORRAL-3 |
@@ -40,7 +40,7 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 | # | Sev | Problem | Status | Source |
 |---|---|---|---|---|
 | G1 | Medium | **Scan speed.** `clDetectItems` takes 3.6 s against a 0.43 s bare walk. `clDenied` reads about 15 environment variables per file (27 µs, 89 allocations). | **Mitigated** (CV-CLEAN-17): `clDenied` builds its table once, about 300 ns and 1 alloc per check. `clDetectItems` total time not measured again. | spike-cv-scan-1 |
-| G2 | Medium | **Single-threaded walks** (`dirSize` in `util.go`, `clDetectItems`, `orphans.go`). A size cache is about 10x faster, a worker pool about 2.5x. Draft CV-SCAN-4 on branch `claude/spike-cv-scan-1-04fb1b`, not merged. | Reported | spike-cv-scan-1 |
+| G2 | Medium | **Single-threaded walks** (`dirSize` in `util.go`, `clDetectItems`, `orphans.go`). A size cache is about 10x faster, a worker pool about 2.5x. Draft ticket CV-SCAN-4 and `scan_bench_test.go` are merged into main (ticket To Do). | Reported | spike-cv-scan-1 |
 | G3 | Low | **The numbers are noisy.** Up to 2x between runs. "Cold" runs were not cold. Defender not excluded. Profile before building a pool. | Reported | spike-cv-scan-1 |
 | G5 | Medium | **CV-GO-10 is Done but its goal is not proven.** AC2 wants 80 s or less for `TestCLI_RunsOnThisMachine`. Parallel runs took 105 to 172 s. `docs/testing.md` still says full suite about 250 s. | Reported | audit-go-10 |
 
@@ -97,7 +97,7 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 ## 7. Housekeeping
 
 - `full11.txt` (empty) was removed after `8c61799`.
-- All Wave A and Wave B worktrees and their merged branches were removed. Two `claude/*` branches with one unmerged commit each remain: `agitated-chatterjee-14e6a0` (CV-CI-6, blocked by D7) and `spike-cv-scan-1-04fb1b` (draft CV-SCAN-4).
+- All Wave A and Wave B worktrees and every `claude/*` branch were removed. CV-CI-6 and the CV-SCAN-4 spike were merged into main first.
 - Run `par install-hooks` once in the main checkout to turn on the Git layer of the writer guard (P6).
 
 ## 8. Quick triage

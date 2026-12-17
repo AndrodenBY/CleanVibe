@@ -4,7 +4,7 @@ package main
 
 // CV-SCAN-1 spike: times dirSize and clDetectItems on synthetic trees, then a prototype
 // (bounded worker pool + per-run size cache). Heavy, so it runs only with SCAN_BENCH=1:
-//   $env:SCAN_BENCH=1; go test -run TestScanBench -v -timeout 60m
+//   $env:SCAN_BENCH=1; go test -run TestScan_Bench -v -timeout 60m
 // Every tree lives under t.TempDir() (inside %TEMP%) and is deleted at the end.
 
 import (
@@ -310,7 +310,7 @@ func sum(v []int64) (n int64) {
 	return
 }
 
-func TestScanBench(t *testing.T) {
+func TestScan_Bench(t *testing.T) {
 	if os.Getenv("SCAN_BENCH") != "1" {
 		t.Skip("set SCAN_BENCH=1 to run the scan benchmark spike")
 	}
