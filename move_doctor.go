@@ -57,6 +57,7 @@ type corralRecord struct {
 	PID       int          `json:"pid,omitempty"`
 	Time      string       `json:"time,omitempty"`
 	Items     []corralItem `json:"items"`
+	Heal      []healChange `json:"heal,omitempty"` // CV-CORRAL-3: values corral --heal changed
 }
 
 func corralsPath() string { return filepath.Join(filepath.Dir(journalPath()), "corrals.json") }

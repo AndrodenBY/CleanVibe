@@ -20,7 +20,7 @@ import (
 // Corral record states. done, undone and rolledback are final.
 const stMoving = "moving"
 
-const corralUsage = "usage: cleanvibe corral --scan | corral --cluster <Name> [--into <Name>] [--root <dir>] [--yes] | corral --undo [<id>]"
+const corralUsage = "usage: cleanvibe corral --scan | corral --cluster <Name> [--into <Name>] [--root <dir>] [--yes] | corral --heal [<id>] | corral --undo [<id>]"
 
 func (c *corralRecord) final() bool {
 	return c.State == stDone || c.State == stUndone || c.State == stRolledBack
@@ -387,6 +387,7 @@ func corralUndo(id string, w io.Writer) error {
 			return fmt.Errorf("%s and %s: both or neither exist, nothing was changed (run cleanvibe doctor)", it.From, it.To)
 		}
 	}
+	unheal(c, w) // CV-CORRAL-3: shortcuts and registry values first, then the items
 	if err := revertCorral(c); err != nil {
 		return fmt.Errorf("undo incomplete, run it again after fixing: %w", err)
 	}

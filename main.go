@@ -83,6 +83,7 @@ func usage() {
   cleanvibe corral --scan         list loose files in app roots that belong together (read only)
   cleanvibe corral --cluster <Name> [--into <Name>] [--root <dir>] [--yes]
                                   move the loose items of one scanned cluster into <root>\<Name>\ (dry run unless --yes)
+  cleanvibe corral --heal [<id>]  repoint shortcuts and uninstall entries of the latest (or given) finished corral
   cleanvibe corral --undo [<id>]  move the items of the latest (or given) finished corral back
   cleanvibe undo [<appdir>]       undo a move; no argument: repair unfinished moves and list moves
   cleanvibe doctor [--purge-old [--yes]]
