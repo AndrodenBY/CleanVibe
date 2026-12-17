@@ -6,7 +6,7 @@ Tools: `scripts/par.ps1 <command>` (commands live in `scripts/par/`). State live
 
 Names: every branch and session name follows [parallel-work/naming.md](parallel-work/naming.md).
 
-## The six rules
+## The seven rules
 
 1. **One worktree per writer.**
    1. A session that writes files works in its own git worktree.
@@ -34,6 +34,12 @@ Names: every branch and session name follows [parallel-work/naming.md](parallel-
 6. **Stay inside `Files`.**
    1. A session that needs a file outside its `Files` list stops and asks.
    2. Or it adds the file to the ticket with a reason, and says so in its report.
+7. **A failed gate goes back to the writer.**
+   1. When `check`, `merge` or `par done` fails, set `state failed` and raise `rounds` by 1.
+   2. Send the failing output to the writer with `SendMessage`.
+   3. After 2 rounds the ticket becomes ASK and the user decides.
+   4. Details and message text: [parallel-work/handback.md](parallel-work/handback.md).
+   5. A writer never commits except through `par done`.
 
 ## Session clean-up
 
@@ -107,3 +113,4 @@ A brief is incomplete if any line is missing. Check it before you start the sess
 - [ ] Forbids real destructive runs (`clean --yes`, `orphans --clean --yes`, real `move`).
 - [ ] States the done check (acceptance criteria, gofmt, vet, tests).
 - [ ] States what the report holds.
+- [ ] Ends with the last line: run `par done <ticket> -Approved` when the ACs are met (only with the user's approval).
