@@ -6,8 +6,8 @@
 
 The user's global rule: no commit without approval in the current turn. `par done` is an opt-in standing approval.
 
-1. The user says in chat: "the user approved `par done` auto-commit on this branch for <ticket>".
-2. Only then does the coordinator put that line in the writer brief and pass `-Approved`.
+1. The user says in chat, once per wave: "I approve `par done` auto-commit for wave N" (see the last section).
+2. Only then does the coordinator record it in the ledger, put the line in the writer brief and pass `-Approved`.
 3. Without `-Approved` the command refuses and prints this rule. It exits with 2.
 4. `-DryRun` needs no `-Approved`. It runs the gates and commits nothing.
 5. Merge into `main` stays a separate user decision (`par merge`).
@@ -50,5 +50,18 @@ After the commit, `par done` writes to the ledger `.par/state.json` of the main 
 `par check <ticket>` reads `approved`, so its commits step passes with no manual edit.
 
 - A failed gate stops before the commit, so the ledger is not changed.
-- A damaged ledger does not undo the commit. The command prints `LEDGER ERROR` and the SHA, leaves the file as it is and exits with 1. Fix or remove the file, then set `approved` and `state` by hand.
+- A damaged ledger is found before the commit (the approval cannot be read): the command refuses with exit 2. If the ledger write fails after the commit, the commit stays. The command prints `LEDGER ERROR` and the SHA, leaves the file as it is and exits with 1. Fix or remove the file, then set `approved` and `state` by hand.
 - `plan -Note` does not accept the field `approved`, so `par done` writes the entry with the shared ledger functions.
+
+## One approval per wave (CV-PAR-15)
+
+`par done` needs a recorded approval for the ticket's wave. `-Approved` alone is not enough.
+
+1. The user says once in chat: "I approve `par done` auto-commit for wave N".
+2. The coordinator records it for each ticket of that wave: `plan -Note <ticket> approval "wave N, <date>, <the user's exact words>"`.
+3. The coordinator passes `-Approved` only when the ledger holds an approval for the ticket's wave.
+4. `par done` reads the ledger field `approval` of the ticket. It must say `wave N`, and N must equal the `Wave` field of the ticket file.
+5. It refuses with exit 2 and commits nothing when the approval is missing, is for another wave, the ticket has no `Wave`, or the ledger is damaged. `-DryRun` needs no approval.
+6. One approval covers one wave. It never covers a merge into `main`: that stays a separate user decision (`par merge`).
+
+Other ledger fields (`plan -Note`): `rounds` is a whole number (a value that is not a number is refused with exit 2). `failure` is the failing gate output.
