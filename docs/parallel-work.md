@@ -65,7 +65,7 @@ Details: [parallel-work/done.md](parallel-work/done.md).
 
 1. `scripts/par.ps1 done <ticket> -Approved` commits a finished ticket when every gate passes.
 2. Gates: not `main` and not the main checkout, ACs ticked and Status Done, only `Files` changed, gofmt, vet and short tests pass, no index lock.
-3. `-Approved` is a standing approval. The user must say in chat that `par done` may commit on this branch for this ticket. Without it the command refuses.
+3. `-Approved` is a standing approval, recorded once per wave. The user says in chat: "I approve `par done` auto-commit for wave N". The coordinator records it with `plan -Note <ticket> approval "wave N, <date>, <the user's exact words>"` for each ticket of that wave, and passes `-Approved` only when the ledger holds it. `par done` refuses when the ticket has no approval or the approval is for another wave. The approval covers one wave. A merge into `main` is never covered.
 4. It never pushes, merges, rebases, resets or amends. Merge into `main` stays a separate user decision.
 5. `-DryRun` shows the gates and the commit, and commits nothing.
 
