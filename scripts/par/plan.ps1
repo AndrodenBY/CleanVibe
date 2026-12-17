@@ -3,7 +3,8 @@
 #   scripts/par.ps1 plan -Ledger                      show .par/state.json
 #   scripts/par.ps1 plan -Note <ticket> <field> <value>   set one field of one ledger entry
 #   scripts/par.ps1 plan -SelfTest                    run the self-test (fixtures in a temp folder)
-# Fields for -Note: session, branch, worktree, state. state is planned|working|ready|merged|failed.
+# Fields for -Note: session, branch, worktree, state, approval, rounds, failure. state is planned|working|ready|merged|failed.
+#   approval: text (wave, date, the user's exact words; 'par done' needs 'wave N'). rounds: whole number. failure: failing gate output.
 # Exit codes: 0 ok, 1 dependency cycle / damaged ledger / bad -Note input, 2 bad usage.
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -19,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $script:States = @('planned', 'working', 'ready', 'merged', 'failed')
-$script:NoteFields = @('session', 'branch', 'worktree', 'state')
+$script:NoteFields = @('session', 'branch', 'worktree', 'state', 'approval', 'rounds', 'failure')
 
 # Expands glob tokens (* or ?) against a list of repo-relative paths. A token without '/' matches the
 # file name in any folder. A token with no match stays as it is. Other tokens are compared as exact strings.
@@ -145,7 +146,8 @@ function Invoke-LedgerShow {
     foreach ($k in $r.Entries.Keys) {
         $e = $r.Entries[$k]
         $v = { param($f) if ($e.ContainsKey($f) -and $e[$f]) { $e[$f] } else { '-' } }
-        Write-Host ("{0,-12} {1,-8} session={2} branch={3} worktree={4}" -f $k, (& $v 'state'), (& $v 'session'), (& $v 'branch'), (& $v 'worktree'))
+        Write-Host ("{0,-12} {1,-8} session={2} branch={3} worktree={4} rounds={5} approval={6}" -f $k, (& $v 'state'), (& $v 'session'), (& $v 'branch'), (& $v 'worktree'), (& $v 'rounds'), (& $v 'approval'))
+        if ($e.ContainsKey('failure') -and $e['failure']) { Write-Host "             failure: $($e['failure'])" }
     }
     return 0
 }
@@ -156,6 +158,10 @@ function Invoke-NoteSet([string]$Ticket, [string[]]$Args2) {
     $field = $Args2[0].ToLower(); $value = ($Args2[1..($Args2.Count - 1)] -join ' ')
     if ($script:NoteFields -notcontains $field) { Write-Host "Unknown field '$field'. Use: $($script:NoteFields -join ', ')"; return 2 }
     if ($field -eq 'state' -and $script:States -notcontains $value) { Write-Host "Bad state '$value'. Use: $($script:States -join ', ')"; return 2 }
+    if ($field -eq 'rounds') {
+        if ($value -notmatch '^\d+$') { Write-Host "Bad rounds '$value'. Use a whole number."; return 2 }
+        $value = [int]$value
+    }
     $path = if ($LedgerPath) { $LedgerPath } else { Get-LedgerPath }
     $r = Read-Ledger $path
     if (-not $r.Ok) { Write-Host $r.Error; Write-Host 'The ledger is not changed. Fix or remove the file first.'; return 1 }
@@ -234,6 +240,20 @@ function Invoke-SelfTest {
         Check 'AC7 damaged ledger is reported, no crash' ($LASTEXITCODE -ne 0 -and $o -match 'damaged')
         $null = & $psExe -NoProfile -File $PSCommandPath -LedgerPath $lp -Note CV-T-1 state ready 2>&1
         Check 'note does not overwrite a damaged ledger' ($LASTEXITCODE -ne 0 -and (Get-Content $lp -Raw) -match 'not json')
+        # PAR-15 AC1 approval, rounds, failure (fresh ledger: the one above is damaged on purpose)
+        $lp = Join-Path $tmp 'led15/state.json'
+        $null = & $psExe -NoProfile -File $PSCommandPath -LedgerPath $lp -Note CV-T-1 state working 2>&1
+        $null = & $psExe -NoProfile -File $PSCommandPath -LedgerPath $lp -Note CV-T-1 approval 'wave 2, 2026-12-17: I approve par done auto-commit for wave 2' 2>&1
+        $o = & $psExe -NoProfile -File $PSCommandPath -Ledger -LedgerPath $lp 2>&1 | Out-String
+        Check 'PAR-15 AC1 approval is stored and shown' ($LASTEXITCODE -eq 0 -and (Read-Ledger $lp).Entries['CV-T-1'].approval -match '^wave 2' -and $o -match 'auto-commit for wave 2')
+        $null = & $psExe -NoProfile -File $PSCommandPath -LedgerPath $lp -Note CV-T-1 rounds 2 2>&1
+        $rv = (Read-Ledger $lp).Entries['CV-T-1'].rounds
+        Check 'PAR-15 rounds is stored as a number' ($rv -eq 2 -and $rv -isnot [string])
+        $null = & $psExe -NoProfile -File $PSCommandPath -LedgerPath $lp -Note CV-T-1 failure 'gate 4: go vet failed' 2>&1
+        Check 'PAR-15 failure is stored' ((Read-Ledger $lp).Entries['CV-T-1'].failure -eq 'gate 4: go vet failed')
+        $h = (Get-FileHash $lp).Hash
+        $null = & $psExe -NoProfile -File $PSCommandPath -LedgerPath $lp -Note CV-T-1 rounds abc 2>&1
+        Check 'PAR-15 AC2 rounds abc exits 2 and changes nothing' ($LASTEXITCODE -eq 2 -and $h -eq (Get-FileHash $lp).Hash)
         # no ticket file changed
         $before = (Get-FileHash (Join-Path $tmp 'ac1/CV-T-1.md')).Hash
         $null = Run-Plan (Join-Path $tmp 'ac1') @()

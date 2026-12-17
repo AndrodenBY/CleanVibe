@@ -12,13 +12,18 @@
 # All pass: stage the allowed files by path and commit "[CV-KEY-n]: <ticket title>". Nothing else.
 # It never pushes, merges, rebases, resets or amends, adds no Co-Authored-By line, and keeps the repo's git identity.
 # -Approved is the standing approval of the user. Without it only -DryRun runs (it commits nothing).
-# Exit code: 0 done (or dry run passed), 1 a gate failed, 2 refused or usage error.
+# Without -DryRun the ledger field 'approval' of the ticket must say "wave N", the ticket's Wave (CV-PAR-15).
+# One approval covers one wave. A merge into main is never covered.
+# After the commit it records the full SHA in the ledger field 'approved' (appended) and sets state ready (CV-PAR-14).
+# A damaged ledger leaves the commit in place, prints the error and exits 1.
+# Exit code: 0 done (or dry run passed), 1 a gate failed or the ledger could not be updated, 2 refused or usage error.
 param(
     [Parameter(Position = 0)][string]$Ticket,
     [switch]$Approved,
     [switch]$DryRun,
     [switch]$Full,
     [string]$RepoPath,
+    [string]$LedgerPath,          # ledger file; default <main checkout>/.par/state.json (used by -SelfTest)
     [string]$GoCommand = 'go',
     [string]$GofmtCommand = 'gofmt',
     [switch]$SelfTest
@@ -49,7 +54,7 @@ if ($SelfTest) {
         $goStub = Join-Path $base 'gostub.ps1'; $fmtStub = Join-Path $base 'fmtstub.ps1'
         New-Item -ItemType Directory -Path (Join-Path $main 'tickets') | Out-Null
         $tPath = 'tickets/CV-T-1.md'
-        $setT = { param($status, $box) Set-Content (Join-Path $wt $tPath) "# CV-T-1 — Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | $status |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n`n- [$box] **AC1** thing" }
+        $setT = { param($status, $box) Set-Content (Join-Path $wt $tPath) "# CV-T-1 — Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | $status |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n| **Wave** | 2 |`n`n- [$box] **AC1** thing" }
         Set-Content (Join-Path $main $tPath) "# CV-T-1 — Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | To Do |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n`n- [ ] **AC1** thing"
         Set-Content (Join-Path $main 'a.txt') 'one'; Set-Content (Join-Path $main 'x.go') 'package x'
         & $gm add -A; & $gm commit -q -m init
@@ -57,6 +62,8 @@ if ($SelfTest) {
         $psExe = (Get-Process -Id $PID).Path
         $run = { param($repo, [string[]]$more) $o = (& $psExe -NoProfile -File $PSCommandPath CV-T-1 -RepoPath $repo -GoCommand $goStub -GofmtCommand $fmtStub @more 2>&1 | Out-String); @{ Code = $LASTEXITCODE; Out = $o } }
         $head = { (& $gw rev-parse HEAD) }
+        $led = Join-Path $base 'ledger/state.json'   # never the real ledger
+        $run0 = $run; $run = { param($repo, [string[]]$more) & $run0 $repo (@('-LedgerPath', $led) + $more) }
         $h0 = & $head
         Set-Content (Join-Path $wt 'a.txt') 'two'
 
@@ -76,7 +83,21 @@ if ($SelfTest) {
         $r = & $run $wt @('-Approved')
         Check 'AC2 Status not Done names gate 2' ($r.Code -eq 1 -and $r.Out -match 'gate 2' -and $r.Out -match 'Status')
         Check 'AC2 nothing committed' ((& $head) -eq $h0)
+        Check 'PAR-14 AC2 failed gate leaves no ledger' (-not (Test-Path -LiteralPath $led))
         & $setT 'Done' 'x'
+
+        # PAR-15 approval per wave
+        $r = & $run $wt @('-Approved')
+        Check 'PAR-15 AC3 no approval in the ledger is refused and named' ($r.Code -eq 2 -and $r.Out -match 'no approval' -and (& $head) -eq $h0 -and -not (& $gw diff --cached --name-only))
+        New-Item -ItemType Directory -Path (Split-Path $led) | Out-Null
+        $setA = { param($text) Write-Ledger -Entries ([ordered]@{ 'CV-T-1' = @{ approval = $text } }) -Path $led }
+        & $setA 'wave 3, 2026-12-17: I approve par done auto-commit for wave 3'
+        $r = & $run $wt @('-Approved')
+        Check 'PAR-15 AC4 approval for wave 3 does not cover a wave 2 ticket' ($r.Code -eq 2 -and $r.Out -match 'wave 3' -and $r.Out -match 'wave 2' -and (& $head) -eq $h0)
+        $r = & $run $wt @('-DryRun')
+        Check 'PAR-15 dry run needs no approval' ($r.Code -eq 0)
+        $good = 'wave 2, 2026-12-17: I approve par done auto-commit for wave 2'
+        & $setA $good
 
         # AC3 stray file
         Set-Content (Join-Path $wt 'full_test.log') 'noise'
@@ -115,9 +136,19 @@ if ($SelfTest) {
         Check 'AC5 main checkout is refused' ($r.Code -ne 0 -and $r.Out -match 'gate 1')
         Remove-Item (Join-Path $main 'a.txt'); & $gm checkout -q -- a.txt
 
+        # PAR-15 damaged ledger: approval cannot be read, so refuse before any commit
+        Set-Content $led '{ not json'
+        $r = & $run $wt @('-Approved')
+        Check 'PAR-15 damaged ledger refuses and commits nothing' ($r.Code -eq 2 -and (& $head) -eq $h0)
+        & $setA $good
+
         # AC1 success + AC7
         $r = & $run $wt @('-Approved')
         Check 'AC1 exits 0' ($r.Code -eq 0)
+        $e = (Read-Ledger $led).Entries['CV-T-1']
+        Check 'PAR-14 AC1 ledger approved is the new SHA, state ready' ($e.approved -eq (& $head) -and $e.state -eq 'ready')
+        $v = (& $psExe -NoProfile -File (Join-Path $PSScriptRoot 'verify.ps1') CV-T-1 -ScopeOnly -Branch claude/t-cv-t-1-aaaaaa -RepoPath $main -LedgerPath $led 2>&1 | Out-String)
+        Check 'PAR-14 AC4 par check commits step passes with no manual edit' ($v -notmatch 'commit not approved')
         Check 'AC1 one commit on top' (((& $gw rev-list "$h0..HEAD") | Measure-Object).Count -eq 1)
         Check 'AC1 message' ((& $gw log -1 --format=%s) -eq '[CV-T-1]: Demo title')
         $files = @(& $gw show --name-only --format= HEAD | Sort-Object)
@@ -172,6 +203,19 @@ $m = [regex]::Match($text, '(?m)^#\s+CV-\S+\s*[—–-]+\s*(.+?)\s*$')
 if ($m.Success) { $title = $m.Groups[1].Value } else { Add-Fail 2 'no "# CV-KEY — title" heading in the ticket' }
 if ($failed.Count) { Stop-Gates }
 Write-Host '-- gate 2 ok: all criteria ticked, Status Done'
+
+# approval: one recorded approval per wave (CV-PAR-15). A dry run commits nothing, so it needs none.
+if (-not $LedgerPath) { $LedgerPath = Join-Path (Split-Path $common -Parent) '.par/state.json' }   # the main checkout holds .par/
+if (-not $DryRun) {
+    $apLed = Read-Ledger -Path $LedgerPath
+    if (-not $apLed.Ok) { Stop-Par "REFUSED. The ledger is damaged, so the approval for $Ticket cannot be read: $($apLed.Error)" }
+    $ap = if ($apLed.Entries.Contains($Ticket)) { "$($apLed.Entries[$Ticket].approval)".Trim() } else { '' }
+    if (-not $ap) { Stop-Par "REFUSED. no approval in the ledger for $Ticket. The user approves per wave. Record it first: par plan -Note $Ticket approval '<wave N, date, the user words>'. Nothing is committed." }
+    if ($null -eq $tk.Wave) { Stop-Par "REFUSED. $Ticket has no Wave number in its ticket file, so the approval cannot be matched to a wave. Nothing is committed." }
+    $apWave = [regex]::Match($ap, '(?i)\bwave\s*(\d+)\b')
+    if (-not $apWave.Success -or [int]$apWave.Groups[1].Value -ne $tk.Wave) { Stop-Par "REFUSED. the approval for $Ticket is not for wave $($tk.Wave) (it says: $ap). One approval covers one wave. Nothing is committed." }
+    Write-Host "-- approval ok: wave $($tk.Wave)"
+}
 
 # gate 3: scope
 $changed = @(@(Invoke-Git diff --name-only --no-renames HEAD) + @(Invoke-Git ls-files --others --exclude-standard) | Where-Object { $_ } | Sort-Object -Unique)
@@ -232,4 +276,18 @@ if ($LASTEXITCODE) { Write-Host 'git add failed'; exit 1 }
 Invoke-Git commit -q -m $msg
 if ($LASTEXITCODE) { Write-Host 'git commit failed'; exit 1 }
 Write-Host "DONE: committed '$msg' ($((Invoke-Git rev-parse --short HEAD)))"
+
+# ledger: the main checkout holds .par/ (the worktree has its own copy that nobody reads)
+$sha = (Invoke-Git rev-parse HEAD) | Select-Object -First 1
+$led = Read-Ledger -Path $LedgerPath
+if (-not $led.Ok) { Write-Host "LEDGER ERROR: $($led.Error)"; Write-Host "The commit $sha stays. The ledger is not changed. Fix or remove $LedgerPath, then set 'approved' to the SHA and state to ready."; exit 1 }
+try {
+    if (-not $led.Entries.Contains($Ticket)) { $led.Entries[$Ticket] = @{} }
+    $e = $led.Entries[$Ticket]
+    $prev = @(@($e.approved) | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ })
+    $e.approved = (@($prev) + $sha) -join ','   # ponytail: one string; verify.ps1 splits on commas
+    $e.state = 'ready'
+    Write-Ledger -Entries $led.Entries -Path $LedgerPath
+} catch { Write-Host "LEDGER ERROR: $($_.Exception.Message)"; Write-Host "The commit $sha stays."; exit 1 }
+Write-Host "Ledger: $Ticket approved $sha, state ready"
 exit 0
