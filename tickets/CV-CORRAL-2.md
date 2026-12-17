@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | orphans |
 | **Labels** | windows, safety, journal |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | `docs/audit-plan.md` (second audit, section 7: product vision) |
 | **Depends on** | CV-CORRAL-1, CV-MOVE-14, CV-MOVE-15 |
 | **Files** | new `corral_move.go`, `move_journal.go` (new record kind), `main.go`, tests, `docs/corral.md` |
@@ -24,12 +24,12 @@ Per cluster: refuse if any process runs from the items (reuse `checkNotRunning`)
 
 ## Acceptance criteria
 
-- [ ] **AC1** Given a reviewed cluster and `--yes`, then all its items are under `<root>\<App>\` and none remain at the root.
-- [ ] **AC2** Given `corral --undo`, then every item is back at its old path.
-- [ ] **AC3** (failure case) Given one item locked mid-run, then items already moved are moved back and the journal is final `rolledback`.
-- [ ] **AC4** (negative) Given a running app from the root, then nothing moves.
-- [ ] **AC5** Given a crash after half the items (crash hook), then recovery finishes the rollback.
-- [ ] **AC-T** Tests for AC1-AC5; E2E test with the `crashtest` hook.
+- [x] **AC1** Given a reviewed cluster and `--yes`, then all its items are under `<root>\<App>\` and none remain at the root.
+- [x] **AC2** Given `corral --undo`, then every item is back at its old path.
+- [x] **AC3** (failure case) Given one item locked mid-run, then items already moved are moved back and the journal is final `rolledback`.
+- [x] **AC4** (negative) Given a running app from the root, then nothing moves.
+- [x] **AC5** Given a crash after half the items (crash hook), then recovery finishes the rollback.
+- [x] **AC-T** Tests for AC1-AC5; E2E test with the `crashtest` hook.
 
 ## Decision notes (user approved)
 
@@ -43,11 +43,11 @@ D11 approved: dry run is the default; scan, move and heal are separate flags. On
 
 Decision Q2 overrides the earlier "reuse the move journal" note above: corral keeps its own journal `%LOCALAPPDATA%\cleanvibe\corrals.json`, written through the shared atomic writer of CV-MOVE-15. The journal-first rule and the deterministic `--heal` and `--undo` rule above still apply.
 
-- [ ] **AC6** Given a corral run, then its transaction is persisted in `corrals.json` through the writer of CV-MOVE-15 (same temp, sync, replace, retry and `.bak` behaviour as `moves.json`).
-- [ ] **AC7** Given a spilled subfolder whose name equals the `--into <Name>` target, then items are first moved into a staging folder `.cleanvibe-corral-<id>` on the same volume, so there is no self-collision.
+- [x] **AC6** Given a corral run, then its transaction is persisted in `corrals.json` through the writer of CV-MOVE-15 (same temp, sync, replace, retry and `.bak` behaviour as `moves.json`).
+- [x] **AC7** Given a spilled subfolder whose name equals the `--into <Name>` target, then items are first moved into a staging folder `.cleanvibe-corral-<id>` on the same volume, so there is no self-collision.
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
-- Known limits:
+- What changed: new `corral_move.go` (`corral --cluster <Name> [--into] [--root] [--yes]`, `corral --undo [<id>]`, corral journal `corrals.json` via `WriteJSONAtomic`, rollback on failure, crash recovery, staging folder for AC7). `corralRecord` in `move_doctor.go` got fields (root, name, stage, via, pid). `recoverMoves` also calls `recoverCorrals`. `main.go` usage and `docs/corral.md` updated.
+- How it was verified: `TestCorral_*` in `corral_move_test.go` (AC1, AC2, AC3, AC4, AC6, AC7, deny list, MSI warning, collision, undo overwrite, simulated crash) and `e2e_corral_test.go` (AC5 with the `crashtest` hook, journal lists every item before the first rename, lock held). Temp folders and temp journal only.
+- Known limits: the cluster must be named with `--cluster` (no "move everything"). Dry run and rollback leave a record only for `--yes`. A rollback that itself fails leaves the record `moving`; run `cleanvibe undo` again. Items are moved by rename only (no copy path), so a locked item always fails the whole run.

@@ -79,6 +79,9 @@ func usage() {
                                   --keep-backup keeps <appdir>.cleanvibe-old after the move (different drive only; doctor --purge-old removes it)
                                   --force moves even a folder with a driver, boot service, AppX package or anti-cheat (warns)
   cleanvibe corral --scan         list loose files in app roots that belong together (read only)
+  cleanvibe corral --cluster <Name> [--into <Name>] [--root <dir>] [--yes]
+                                  move the loose items of one scanned cluster into <root>\<Name>\ (dry run unless --yes)
+  cleanvibe corral --undo [<id>]  move the items of the latest (or given) finished corral back
   cleanvibe undo [<appdir>]       undo a move; no argument: repair unfinished moves and list moves
   cleanvibe doctor [--purge-old [--yes]]
                                   check finished moves and corrals against the disk (reports only; exit 1 on a problem);

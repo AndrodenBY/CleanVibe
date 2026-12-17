@@ -1,6 +1,6 @@
 # corral --scan (CV-CORRAL-1)
 
-`cleanvibe corral --scan` reports loose items in app roots (for example `D:\Apps`) that belong together, and the app they probably belong to. It reads only. It creates, changes and removes nothing, and it writes no index file. There is no other mode yet (moving is CV-CORRAL-2).
+`cleanvibe corral --scan` reports loose items in app roots (for example `D:\Apps`) that belong together, and the app they probably belong to. It reads only. It creates, changes and removes nothing, and it writes no index file. 
 
 Roots: the lines of `%APPDATA%\CleanVibe\roots.txt` (same guardrails as `apps --drives`), plus `Apps`, `Games`, `Programs` and `Portable` on every fixed drive that exist.
 
@@ -24,3 +24,27 @@ A subfolder is never clustered when it has its own registry Uninstall hit (or MS
 ## Limits
 
 Creation-time grouping is a heuristic. A root owned by one registry entry is skipped whole, so a real spill into such a root (an installer that wrote into the app's own folder) is not reported.
+
+# corral --yes and --undo (CV-CORRAL-2)
+
+```
+cleanvibe corral --cluster <Name> [--into <Name>] [--root <dir>]          dry run: prints the plan
+cleanvibe corral --cluster <Name> [--into <Name>] [--root <dir>] --yes    moves
+cleanvibe corral --undo [<id>]                                           moves the items back
+```
+
+`--cluster` is the name from `--scan` (`(unknown)` for the unnamed cluster, then `--into` is required). `--into` is the folder name inside the root (default: the cluster name). `--root` limits the work to one root. A cluster name found in more than one root needs `--root`.
+
+**Order.** Checks first (nothing changes if one fails): the root and every item are outside `%WINDIR%` and WindowsApps, no item is a junction or link, no process runs from an item (same check as `move`), no destination exists. Then the lock `cleanvibe.lock` (shared with `move` and `undo`). Then the journal entry is written with every item. Then each item is renamed (same volume, atomic per item) into `<root>\<Name>\`. Then the entry is marked `done`. No junction is left in the root.
+
+**Journal.** `%LOCALAPPDATA%\cleanvibe\corrals.json` (or `CLEANVIBE_HOME`), written with the same atomic writer as `moves.json` (temp file, sync, replace, retry, `.bak`). Each record holds root, name, state (`moving`, `done`, `undone`, `rolledback`) and `from`/`to` of every item, so undo, recovery and a later `--heal` need only the journal.
+
+**Failure.** If one rename fails (for example a locked item), the moved items go back and the record ends `rolledback`. After a crash, the next `corral` or `undo` run finds the `moving` record of a dead process and rolls it back the same way.
+
+**Same name (AC7).** If a spilled folder has the same name as `--into` (for example `plugins\` into `plugins`), the items first go to `<root>\.cleanvibe-corral-<id>\`, then into the new folder. The record stores the staging paths.
+
+**Undo.** Refuses, before moving anything, if an old path exists again or an item is missing. Never overwrites. Removes the target folder only if it is empty and cleanvibe created it.
+
+**MSI-managed apps** are moved too. Afterwards a warning says that the MSI paths still point to the old place in the root. Registry and shortcuts are not changed (CV-CORRAL-3).
+
+Limits: a folder name check is by name only; items on a different volume than the root cannot occur (the target is inside the root).

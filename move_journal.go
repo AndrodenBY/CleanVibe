@@ -293,6 +293,9 @@ func recoverMoves() error {
 		}
 		r.set(stRolledBack)
 	}
+	if err := recoverCorrals(); err != nil { // corrals share the lock and the recovery trigger
+		fmt.Println("warning: corral recovery skipped:", err)
+	}
 	return nil
 }
 

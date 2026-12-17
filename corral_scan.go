@@ -48,8 +48,18 @@ type corralCluster struct {
 }
 
 func corralCmd(args []string, w io.Writer) error {
+	if len(args) >= 1 && args[0] == "--undo" {
+		if len(args) > 2 {
+			return errors.New(corralUsage)
+		}
+		id := ""
+		if len(args) == 2 {
+			id = args[1]
+		}
+		return corralUndo(id, w)
+	}
 	if len(args) != 1 || args[0] != "--scan" {
-		return errors.New("usage: cleanvibe corral --scan   (read only)")
+		return corralMove(args, w)
 	}
 	roots := corralRootsFn(w)
 	if len(roots) == 0 {

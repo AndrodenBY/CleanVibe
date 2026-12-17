@@ -40,12 +40,20 @@ var driveOnline = func(p string) bool {
 type corralItem struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	Via  string `json:"via,omitempty"` // staging path (AC7), "" when not staged
 }
 
 type corralRecord struct {
-	ID    string       `json:"id"`
-	State string       `json:"state"`
-	Items []corralItem `json:"items"`
+	ID        string       `json:"id"`
+	State     string       `json:"state"`
+	Root      string       `json:"root,omitempty"`
+	Name      string       `json:"name,omitempty"`      // target folder name inside Root
+	Stage     string       `json:"stage,omitempty"`     // staging folder when an item name equals Name
+	NewTarget bool         `json:"newTarget,omitempty"` // we created the target folder
+	MSI       bool         `json:"msi,omitempty"`
+	PID       int          `json:"pid,omitempty"`
+	Time      string       `json:"time,omitempty"`
+	Items     []corralItem `json:"items"`
 }
 
 func corralsPath() string { return filepath.Join(filepath.Dir(journalPath()), "corrals.json") }
