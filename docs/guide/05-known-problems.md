@@ -96,14 +96,13 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 
 ## 7. Housekeeping
 
-- `full11.txt` (empty) was committed in `8c61799`. Remove it, or add it to `.gitignore` like `*.out`.
-- 13 worktrees in `.claude/worktrees` and 21 `claude/*` branches. Wave A and Wave B are merged, so their worktrees can go. Five Wave B folders still have old names (`elastic-mendeleev-ccebf9`, `fervent-yonath-cbd259`, `jolly-wilson-18cc37`, `musing-thompson-205d58`, `trusting-clarke-8286b7`). Their branches already follow the naming convention.
-- Loose log files in `.claude/worktrees` (`full-*.txt`, `full-move*.log`, `full19.txt`). Empty folder `fervent-cerf-1ed439` remains: delete when no shell is open in it.
+- `full11.txt` (empty) was removed after `8c61799`.
+- All Wave A and Wave B worktrees and their merged branches were removed. Two `claude/*` branches with one unmerged commit each remain: `agitated-chatterjee-14e6a0` (CV-CI-6, blocked by D7) and `spike-cv-scan-1-04fb1b` (draft CV-SCAN-4).
 - Run `par install-hooks` once in the main checkout to turn on the Git layer of the writer guard (P6).
 
 ## 8. Quick triage
 
-1. **Now:** P6 (install the Git hooks), housekeeping above.
+1. **Now:** P6 (install the Git hooks).
 2. **Soon:** K2 + K3 + C1 (one CI effort: CV-CI-6), the shared-HKCU flake in `TestMove_T4_N22_RegistryNonMatchingIgnored`, W8.
 3. **Later:** G1 to G3 (measure `clDetectItems` again, then fix), K4 to K6 (corral), docs W1 to W5.
 4. **Your call:** D1, D2, D6, D7.
