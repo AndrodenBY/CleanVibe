@@ -32,4 +32,9 @@ if (-not $SkipRace) {
     Step 'go test -race' { $env:CGO_ENABLED = '1'; go test -race -count=1 ./... }
 }
 Step "go test -count=$Runs (flaky run)" { go test "-count=$Runs" -timeout 60m ./... }
+# Two-volume tests (CV-CI-6): need admin, exit code 2 means skipped
+Write-Host '== two-volume tests (scripts/twovol.ps1)'
+& "$PSScriptRoot\twovol.ps1"
+if ($LASTEXITCODE -eq 2) { Write-Host 'SKIPPED: two-volume tests (not elevated)' }
+elseif ($LASTEXITCODE) { Write-Host 'FAILED: two-volume tests'; exit 1 }
 Write-Host 'ALL CHECKS PASSED'
