@@ -134,7 +134,14 @@ func stowaways() []stowaway {
 		}
 		seen[k] = true
 		tier, note := classifyTier(dir)
-		res = append(res, stowaway{a.Name, dir, tier, installKind(dir, a.MSI), note, dirSize(dir)})
+		res = append(res, stowaway{a.Name, dir, tier, installKind(dir, a.MSI), note, 0})
+	}
+	dirs := make([]string, len(res))
+	for i := range res {
+		dirs[i] = res[i].Dir
+	}
+	for i, n := range dirSizes(dirs) {
+		res[i].Size = n
 	}
 	sort.SliceStable(res, func(i, j int) bool { return res[i].Size > res[j].Size })
 	return res

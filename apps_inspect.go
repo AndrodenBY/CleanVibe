@@ -104,10 +104,15 @@ func inspectFolders(ix *ownerIndex, a appInfo) (res []inspectFolder) {
 			res = append(res, f)
 		}
 	}
-	for _, f := range c.owned(os.Getenv("ProgramData"), false) {
-		f.Role, f.Size = rolShared, dirSize(f.Path)
-		res = append(res, f)
+	shared := c.owned(os.Getenv("ProgramData"), false)
+	paths := make([]string, len(shared))
+	for i := range shared {
+		paths[i] = shared[i].Path
 	}
+	for i, n := range dirSizes(paths) {
+		shared[i].Role, shared[i].Size = rolShared, n
+	}
+	res = append(res, shared...)
 	local := os.Getenv("LOCALAPPDATA")
 	add(rolSettings, c.owned(local, false), false)
 	add(rolSettings, c.owned(os.Getenv("APPDATA"), false), true)
@@ -129,10 +134,8 @@ func inspectCmd(args []string, w io.Writer) error {
 	list := ownerListFn()
 	for i := range list {
 		list[i].Exes = exeNames(list[i].Dir)
-		if list[i].Size == 0 {
-			list[i].Size = dirSize(list[i].Dir)
-		}
 	}
+	fillSizes(list)
 	hits := matchApps(list, args[0])
 	switch {
 	case len(hits) == 0:

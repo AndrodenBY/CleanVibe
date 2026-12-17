@@ -133,11 +133,7 @@ func appsCmd(args []string, w io.Writer) error {
 	}
 	recs := collectRelatedFn()
 	attachRelated(list, recs)
-	for i := range list {
-		if list[i].Size == 0 {
-			list[i].Size = dirSize(list[i].Dir)
-		}
-	}
+	fillSizes(list)
 	var svcs []svcEntry
 	if details {
 		svcs = listServicesFn() // read once: the registry scan is the slow part

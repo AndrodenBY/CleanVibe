@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 func dirSize(p string) (n int64) {
@@ -19,6 +20,48 @@ func dirSize(p string) (n int64) {
 		return nil
 	})
 	return
+}
+
+// sizeWorkers bounds the walks that run at once in pool (CV-SCAN-4).
+const sizeWorkers = 8
+
+var dirSizeFn = dirSize // tests count walks through it
+
+// pool runs fn(0..n-1) with at most sizeWorkers calls at once and returns when all are done.
+func pool(n int, fn func(i int)) {
+	sem := make(chan struct{}, sizeWorkers)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			fn(i)
+		}()
+	}
+	wg.Wait()
+}
+
+// dirSizes sizes each folder once (paths compared without case) in the pool.
+// out[i] is the size of paths[i]. Listing commands only: move must keep calling dirSize,
+// because it measures folders that change during the run.
+func dirSizes(paths []string) []int64 {
+	idx := map[string]int{}
+	var uniq []string
+	for _, p := range paths {
+		k := strings.ToLower(filepath.Clean(p))
+		if _, ok := idx[k]; !ok {
+			idx[k] = len(uniq)
+			uniq = append(uniq, p)
+		}
+	}
+	sz := make([]int64, len(uniq))
+	pool(len(uniq), func(i int) { sz[i] = dirSizeFn(uniq[i]) })
+	out := make([]int64, len(paths))
+	for i, p := range paths {
+		out[i] = sz[idx[strings.ToLower(filepath.Clean(p))]]
+	}
+	return out
 }
 
 func human(n int64) string {

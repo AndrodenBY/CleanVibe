@@ -302,3 +302,18 @@ func offDriveDir(e rawEntry, sc scope) string {
 }
 
 var offDriveAppsFn = func() []appInfo { return offDriveApps(defaultScope()) }
+
+// fillSizes sets Size for every app that has none (registry EstimatedSize missing), in the pool.
+func fillSizes(list []appInfo) {
+	var at []int
+	var dirs []string
+	for i := range list {
+		if list[i].Size == 0 {
+			at = append(at, i)
+			dirs = append(dirs, list[i].Dir)
+		}
+	}
+	for j, n := range dirSizes(dirs) {
+		list[at[j]].Size = n
+	}
+}

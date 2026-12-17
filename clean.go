@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,6 +42,7 @@ type clEnv struct {
 
 // clWalks counts delete walks (one per path). A dry clean must not add walks beyond the scan.
 var clWalks int
+var clWalksMu sync.Mutex // clDetectItems measures in a pool
 
 // scanItems builds items from rules and, when detected is true, the name-based search.
 // Every path is walked once in dry mode: that gives size and file count.
@@ -131,7 +133,9 @@ func (it *clItem) run(dry, recycle bool, keep []string) clStats {
 		if it.mode != "glob" && !fi.IsDir() { // dir and walk rules work on folders only
 			continue
 		}
+		clWalksMu.Lock()
 		clWalks++
+		clWalksMu.Unlock()
 		o := it.opts(dry, keep)
 		o.Recycle = recycle
 		o.eat(p, fi, &st, it.mode == "glob")
@@ -150,15 +154,10 @@ func clDetectItems(known []string, keep []string) []*clItem {
 	// ponytail: name-based heuristic, depth <= 6; add per-app rules if it over/under-matches
 	names := map[string]bool{"cache": true, "code cache": true, "gpucache": true, "dawncache": true,
 		"shadercache": true, "crashpad": true, "crashdumps": true, "logs": true, "temp": true, "tmp": true}
-	var out []*clItem
-	seen := map[string]bool{}
-	for _, root := range []string{os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
-		if root == "" {
-			continue
-		}
-		base := strings.Count(root, `\`)
-		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || !d.IsDir() || p == root {
+	// walk lists the matching folders under top (top included), in WalkDir order.
+	walk := func(top string, base int) (hits []string) {
+		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
 				return nil
 			}
 			if fi, e := d.Info(); e != nil || clIsLink(fi) || strings.Count(p, `\`)-base > 6 || strings.EqualFold(d.Name(), "Packages") {
@@ -167,22 +166,51 @@ func clDetectItems(known []string, keep []string) []*clItem {
 			if !names[strings.ToLower(d.Name())] {
 				return nil
 			}
-			k := strings.ToLower(p)
-			covered := seen[k]
-			for _, kp := range known {
-				covered = covered || underOrEq(p, kp)
-			}
-			seen[k] = true
-			if !covered {
-				// Exes of the owning app: clPlan skips the folder while that app runs (shared index, built once).
-				it := &clItem{ID: "detected", Name: p, Kind: "detected", Exes: clOwnerExes(p), Paths: []string{p}, mode: "dir"}
-				it.measure(keep)
-				if it.Size > 0 {
-					out = append(out, it)
-				}
-			}
+			hits = append(hits, p)
 			return filepath.SkipDir
 		})
+		return
+	}
+	var found []*clItem
+	seen := map[string]bool{}
+	for _, root := range []string{os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
+		if root == "" {
+			continue
+		}
+		// CV-SCAN-4: one walk per top-level folder, in the pool. Lists are joined in name order,
+		// which is the order of one WalkDir over root. Like WalkDir, a root link is not entered.
+		if fi, err := os.Lstat(root); err != nil || clIsLink(fi) || !fi.IsDir() {
+			continue
+		}
+		ents, _ := os.ReadDir(root) // ignored: like WalkDir, an unreadable root gives nothing
+		base := strings.Count(root, `\`)
+		lists := make([][]string, len(ents))
+		pool(len(ents), func(i int) { lists[i] = walk(filepath.Join(root, ents[i].Name()), base) })
+		for _, list := range lists {
+			for _, p := range list {
+				k := strings.ToLower(p)
+				covered := seen[k]
+				for _, kp := range known {
+					covered = covered || underOrEq(p, kp)
+				}
+				seen[k] = true
+				if !covered {
+					found = append(found, &clItem{ID: "detected", Name: p, Kind: "detected", Paths: []string{p}, mode: "dir"})
+				}
+			}
+		}
+	}
+	// CV-SCAN-4: owner lookup and measure in the pool, keep the walk order.
+	// Exes of the owning app: clPlan skips the folder while that app runs (shared index, built once, read-only).
+	pool(len(found), func(i int) {
+		found[i].Exes = clOwnerExes(found[i].Name)
+		found[i].measure(keep)
+	})
+	var out []*clItem
+	for _, it := range found {
+		if it.Size > 0 {
+			out = append(out, it)
+		}
 	}
 	return out
 }

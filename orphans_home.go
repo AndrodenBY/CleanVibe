@@ -57,7 +57,7 @@ func homeAudit(ix *ownerIndex, apps []appInfo, home string) (rows []homeRow) {
 			continue
 		}
 		p := filepath.Join(home, e.Name())
-		r := homeRow{Name: e.Name(), Size: dirSize(p)}
+		r := homeRow{Name: e.Name()}
 		if isHomeProtected(e.Name()) {
 			r.Class = "protected" // checked first: no owner or size rule can change it
 			rows = append(rows, r)
@@ -78,6 +78,13 @@ func homeAudit(ix *ownerIndex, apps []appInfo, home string) (rows []homeRow) {
 			}
 		}
 		rows = append(rows, r)
+	}
+	paths := make([]string, len(rows))
+	for i := range rows {
+		paths[i] = filepath.Join(home, rows[i].Name)
+	}
+	for i, n := range dirSizes(paths) {
+		rows[i].Size = n
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Size > rows[j].Size })
 	return

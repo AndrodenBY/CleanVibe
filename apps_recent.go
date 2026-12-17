@@ -79,10 +79,13 @@ func recentCmd(args []string, w io.Writer, now time.Time) error {
 	if n > 0 && len(rows) > n {
 		rows = rows[:n]
 	}
-	for _, r := range rows {
-		if r.a.Size == 0 {
-			r.a.Size = dirSize(r.a.Dir)
-		}
+	apps := make([]appInfo, len(rows))
+	for i, r := range rows {
+		apps[i] = r.a
+	}
+	fillSizes(apps)
+	for i, r := range rows {
+		r.a = apps[i]
 		fmt.Fprintf(w, "%10s  %s  %-11s  %-40.40s  %s\n", human(r.a.Size), r.t.Format("2006-01-02"), r.src, r.a.Name, r.a.Dir)
 	}
 	if len(rows) == 0 {
