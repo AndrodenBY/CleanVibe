@@ -51,4 +51,4 @@ The feature-to-file map is by file name prefix (`move*.go` is Move). It lives at
 
 ## Two-volume tests (CV-CI-6)
 
-`scripts/twovol.ps1` (elevated) mounts a temporary VHDX as a second drive and runs the tests with `-tags twovol` (`twovol_test.go`, names `Test*_TwoVol_*`). It always detaches and deletes the VHDX. Not elevated: prints "needs admin" and exits with code 2 (skipped). `-Drive D:` uses an existing NTFS fixed drive. `scripts/check.ps1` and CI run it.
+`scripts/twovol.ps1` (elevated) mounts a temporary VHDX as a second drive and runs the tests with `-tags twovol` (`twovol_test.go`, names `Test*_TwoVol_*`). It always detaches and deletes the VHDX. A run that was killed leaves its VHDX; the next elevated run removes it first. Not elevated: prints "needs admin" and exits with code 2 (skipped). `-Drive D:` uses an existing NTFS fixed drive. `scripts/check.ps1` and CI run it.

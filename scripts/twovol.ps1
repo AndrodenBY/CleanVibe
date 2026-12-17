@@ -21,6 +21,13 @@ function Invoke-DiskPart($lines) {
     } finally { Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }
 
+# A run that was killed (window closed) skips its finally block: detach and delete what it left.
+foreach ($old in Get-ChildItem (Join-Path ([IO.Path]::GetTempPath()) 'cleanvibe-twovol-*.vhdx') -ErrorAction SilentlyContinue) {
+    Write-Host "twovol: removing leftover $($old.FullName)"
+    try { Invoke-DiskPart @("select vdisk file=`"$($old.FullName)`"", 'detach vdisk') | Out-Null } catch { Write-Host "twovol: detach: $_" }
+    Remove-Item $old.FullName -Force -ErrorAction SilentlyContinue
+}
+
 $vhdx = $null
 $code = 1
 try {

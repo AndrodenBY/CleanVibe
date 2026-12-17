@@ -10,8 +10,8 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 | # | Sev | Problem | Status | Source |
 |---|---|---|---|---|
 | K1 | High | **No full test run on `main` after merge `7958790`** (CORRAL-2 into main). Nobody knows if `main` is green. | **Fixed**: full `go test -count=1 ./...` passed on the merged Wave A + B tree (254–405 s per run) | G7 |
-| K2 | Medium | **Recycle quota: real shell behaviour not recorded.** The guard is built and unit-tested. The manual check on a small-quota bin (CLEAN-12 AC-T) is open. Until then "the shell deletes oversize items permanently" is an unverified premise. | Open | CV-CLEAN-12 |
-| K3 | Medium | **No real two-volume test has run.** Cross-drive moves are faked (`sameVolume` hook, `CLEANVIBE_FORCE_COPY`). CV-CI-6 (`twovol_test.go`, `scripts/twovol.ps1`) is merged into main, but it needs an elevated shell to create a VHDX and has not run yet. `scripts/check.ps1` skips it when not elevated. | Open. CV-CI-6 is In Review until the first elevated run. | C1, audit A3 |
+| K2 | Medium | **Recycle quota: real shell behaviour.** | **Fixed** (CV-CLEAN-12 via CV-CI-6): with a 1 MB quota the shell deleted a 5 MB file permanently with no error and no prompt (bin stayed at 0 bytes). The guard skips such files. | CV-CLEAN-12 |
+| K3 | Medium | **Real two-volume test.** | **Fixed** (CV-CI-6): `scripts/twovol.ps1` run elevated on a VHDX, all 6 tests pass. It is not in CI yet (C1). | C1, audit A3 |
 | K4 | Medium | **`corral` aborts the whole run on one locked item.** Moves are rename-only, so one locked file rolls everything back. No "move everything" mode. | Reported. CV-CORRAL-4: the error now names the process that holds the item (`held by: [PID] name`). The abort stays. | G7 |
 | K5 | Medium | **`corral --scan` was never checked on real data.** This machine has no `D:` drive, no `roots.txt`, no default app folders. Downloads gave "no root dump found". | Reported | G8 |
 | K6 | Medium | **`corral --heal` is not built.** After a corral, shortcuts, `InstallLocation`, App Paths and MSI paths still point to the old place. `corral` prints a warning for MSI apps only. | Open | CORRAL-3 |
@@ -39,8 +39,8 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 
 | # | Sev | Problem | Status | Source |
 |---|---|---|---|---|
-| G1 | Medium | **Scan speed.** `clDetectItems` takes 3.6 s against a 0.43 s bare walk. `clDenied` reads about 15 environment variables per file (27 µs, 89 allocations). | **Mitigated** (CV-CLEAN-17): `clDenied` builds its table once, about 300 ns and 1 alloc per check. `clDetectItems` total time not measured again. | spike-cv-scan-1 |
-| G2 | Medium | **Single-threaded walks** (`dirSize` in `util.go`, `clDetectItems`, `orphans.go`). A size cache is about 10x faster, a worker pool about 2.5x. Draft ticket CV-SCAN-4 and `scan_bench_test.go` are merged into main (ticket To Do). | Reported | spike-cv-scan-1 |
+| G1 | Medium | **Scan speed.** `clDetectItems` takes 3.6 s against a 0.43 s bare walk. `clDenied` reads about 15 environment variables per file (27 µs, 89 allocations). | **Fixed** (CV-CLEAN-17, CV-SCAN-4): `clDenied` 1 alloc per check; `clDetectItems` 0.22–0.25 s warm on 210,000 files (was 3.6 s, then 0.60 s after CV-CLEAN-17). | spike-cv-scan-1 |
+| G2 | Medium | **Single-threaded walks** (`dirSize` in `util.go`, `clDetectItems`, `orphans.go`). A size cache is about 10x faster, a worker pool about 2.5x. | **Fixed** (CV-SCAN-4): `dirSizes` sizes each folder once in a pool of 8 for apps, inspect, recent, on-c and orphans home; `clDetectItems` walks top-level folders in the pool. One huge folder still walks in one goroutine. | spike-cv-scan-1 |
 | G3 | Low | **The numbers are noisy.** Up to 2x between runs. "Cold" runs were not cold. Defender not excluded. Profile before building a pool. | Reported | spike-cv-scan-1 |
 | G5 | Medium | **CV-GO-10 is Done but its goal is not proven.** AC2 wants 80 s or less for `TestCLI_RunsOnThisMachine`. Parallel runs took 105 to 172 s. `docs/testing.md` still says full suite about 250 s. | Reported | audit-go-10 |
 
@@ -63,7 +63,7 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 | P3 | Low | CV-PAR-15 removed the test for a **failed ledger write after the commit**. That path is untested. | Reported | par-automation-design |
 | P4 | Low | The wave match in `done.ps1` reads the **first "wave N"** in the approval text. Only `done.ps1` checks the approval. `plan -Note` still rejects the field `approved`. | Reported | par-automation-design |
 | P5 | Medium | The **standing-approval flow** (`done`, `tick`, `resume` together) has never run in a real wave. | Reported | par-automation-design |
-| P6 | **High** | **Writer sessions commit and merge into `main` without approval**, against their briefs (CV-PAR-16, -17, -18, -19, and earlier CV-APPS-8, CV-PAR-1, -4, -5, -8, -10, CV-MOVE-17). This also breaks your global rule "no commit without approval". Suggested fix: a guard in `par check`, or a hook that blocks `git commit` and `git merge` in writer worktrees. No ticket yet. | **Mitigated** (CV-PAR-20): Claude Code PreToolUse hook blocks git commit/merge/push in worktrees. Git hooks are written by `par install-hooks`, **not installed yet** in this repo. | par-automation-design |
+| P6 | **High** | **Writer sessions commit and merge into `main` without approval**, against their briefs (CV-PAR-16, -17, -18, -19, and earlier CV-APPS-8, CV-PAR-1, -4, -5, -8, -10, CV-MOVE-17). This also breaks your global rule "no commit without approval". Suggested fix: a guard in `par check`, or a hook that blocks `git commit` and `git merge` in writer worktrees. No ticket yet. | **Fixed** (CV-PAR-20): Claude Code PreToolUse hook plus Git hooks (`pre-commit`, `pre-merge-commit`, `reference-transaction`), installed 2026-12-17. A test commit from a temp worktree was blocked. | par-automation-design |
 | P7 | Low | CV-PAR-16: **stale-lock replacement is not atomic.** The lock was not tested against a real `go test`. | Reported | t-cv-par-16 |
 | P8 | Low | CV-PAR-17: **`par.ps1` has no `tick` entry**, because it is not in the ticket's Files. | Not a problem: the dispatcher finds `tick` by itself (`par.ps1` self-test checks it) | t-cv-par-17 |
 | P9 | Low | `par check` and `verify.ps1` have **no `-SelfTest`**. | Reported | coordinator |
@@ -98,11 +98,11 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 
 - `full11.txt` (empty) was removed after `8c61799`.
 - All Wave A and Wave B worktrees and every `claude/*` branch were removed. CV-CI-6 and the CV-SCAN-4 spike were merged into main first.
-- Run `par install-hooks` once in the main checkout to turn on the Git layer of the writer guard (P6).
+- The writer-guard Git hooks are installed in `.git/hooks` (P6). A new clone needs `par install-hooks` once.
 
 ## 8. Quick triage
 
-1. **Now:** P6 (install the Git hooks).
-2. **Soon:** K2 + K3 + C1 (one CI effort: CV-CI-6), the shared-HKCU flake in `TestMove_T4_N22_RegistryNonMatchingIgnored`, W8.
+1. **Now:** C1 (first CI run on GitHub, also CV-CI-6 AC5).
+2. **Soon:** the shared-HKCU flake in `TestMove_T4_N22_RegistryNonMatchingIgnored`, W8.
 3. **Later:** G1 to G3 (measure `clDetectItems` again, then fix), K4 to K6 (corral), docs W1 to W5.
 4. **Your call:** D1, D2, D6, D7.

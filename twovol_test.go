@@ -173,16 +173,33 @@ func TestClean_TwoVol_SmallQuotaGuard(t *testing.T) {
 	vol := os.Getenv("CLEANVIBE_TWOVOL")
 	g := twoVolGUID(t)
 	key := recycleKey + strings.TrimSuffix(strings.TrimPrefix(g, `\\?\Volume`), `\`)
-	k, existed, err := registry.CreateKey(registry.CURRENT_USER, key, registry.SET_VALUE)
+	k, existed, err := registry.CreateKey(registry.CURRENT_USER, key, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
 		t.Skip("cannot write HKCU:", err)
 	}
-	if existed {
+	// Explorer creates the key itself when the new volume appears, so it usually exists.
+	// The volume is the temporary one, but restore what was there anyway.
+	old, _, oldErr := k.GetIntegerValue("MaxCapacity")
+	t.Cleanup(func() {
+		switch {
+		case !existed:
+			registry.DeleteKey(registry.CURRENT_USER, key)
+		case oldErr == nil:
+			if r, err := registry.OpenKey(registry.CURRENT_USER, key, registry.SET_VALUE); err == nil {
+				r.SetDWordValue("MaxCapacity", uint32(old))
+				r.Close()
+			}
+		default:
+			if r, err := registry.OpenKey(registry.CURRENT_USER, key, registry.SET_VALUE); err == nil {
+				r.DeleteValue("MaxCapacity")
+				r.Close()
+			}
+		}
+	})
+	if err := k.SetDWordValue("MaxCapacity", 1); err != nil { // 1 MB
 		k.Close()
-		t.Skip("bin key of this volume already exists, not touching it")
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { registry.DeleteKey(registry.CURRENT_USER, key) })
-	k.SetDWordValue("MaxCapacity", 1) // 1 MB
 	k.Close()
 
 	big := filepath.Join(dir, "big.bin")
@@ -191,6 +208,11 @@ func TestClean_TwoVol_SmallQuotaGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	e2eWrite(t, small, "tiny")
+
+	// The test init() fakes an unlimited bin; this test needs the real one.
+	oldCap := recycleCapFn
+	recycleCapFn = recycleCapacity
+	t.Cleanup(func() { recycleCapFn = oldCap })
 
 	capB, _, err := recycleCapacity(vol)
 	if err != nil || capB != 1<<20 {
@@ -204,6 +226,9 @@ func TestClean_TwoVol_SmallQuotaGuard(t *testing.T) {
 		t.Fatalf("small file not allowed: ok=%v", ok)
 	}
 	// Experiment: what does the real shell do with the oversized file? Log only.
+	_, usedBefore, _ := recycleCapacity(vol)
 	rerr := clRecycle([]string{big})
-	t.Logf("real SHFileOperation on a 5 MB file with a 1 MB quota: err=%v, file still exists=%v", rerr, exists(big))
+	_, usedAfter, uerr := recycleCapacity(vol)
+	t.Logf("real SHFileOperation on a 5 MB file with a 1 MB quota: err=%v, file still exists=%v, bin bytes before=%d after=%d (read err %v)",
+		rerr, exists(big), usedBefore, usedAfter, uerr)
 }
