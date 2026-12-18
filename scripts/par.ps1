@@ -1,6 +1,7 @@
 # Dispatcher for parallel-work commands (CV-PAR-1). Runs scripts/par/<command>.ps1 with the other arguments.
 # Usage: scripts/par.ps1 <command> [args...]
-#        scripts/par.ps1 -SelfTest
+#        scripts/par.ps1 -SelfTest              (dispatcher self-test)
+#        scripts/par.ps1 <command> -SelfTest    (that command's self-test; fails if it has no -SelfTest)
 # Known commands are the files in scripts/par/ (common.ps1 is not a command).
 param(
     [Parameter(Position = 0)][string]$Command,
@@ -23,6 +24,12 @@ function Resolve-ParCommand([string]$d, [string]$name) {
     $null
 }
 
+# True when the script's param block declares -SelfTest. Read, not run: -File with an unknown switch can run the body.
+function Test-HasSelfTest([string]$p) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
+    $ast.ParamBlock -and (@($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) -contains 'SelfTest')
+}
+
 function Invoke-SelfTest {
     $script:fails = 0
     function Check($name, $ok) { if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name"; $script:fails++ } }
@@ -43,6 +50,24 @@ function Invoke-SelfTest {
         & $psExe -NoProfile -File $self zzz-unknown *> $null
         Check 'dispatcher exits non-zero on unknown name' ($LASTEXITCODE -ne 0)
         Check 'tick is a command' ((Get-ParCommands $dir) -contains 'tick')
+
+        # CV-PAR-6: -SelfTest pass-through, on a copy of the dispatcher with fixture commands
+        $fx = Join-Path $tmp 'fx'
+        New-Item -ItemType Directory -Path (Join-Path $fx 'par') | Out-Null
+        Copy-Item $self (Join-Path $fx 'par.ps1')
+        Copy-Item (Join-Path $dir 'common.ps1') (Join-Path $fx 'par/common.ps1')
+        $mark = Join-Path $tmp 'ran.txt'
+        Set-Content (Join-Path $fx 'par/st.ps1') 'param([switch]$SelfTest); if ($SelfTest) { "selftest-ran"; exit 7 }; exit 0'
+        Set-Content (Join-Path $fx 'par/nost.ps1') "param([string]`$X); Set-Content '$mark' 'ran'; exit 0"
+        Check 'fixture with -SelfTest is detected' (Test-HasSelfTest (Join-Path $fx 'par/st.ps1'))
+        Check 'fixture without -SelfTest is detected' (-not (Test-HasSelfTest (Join-Path $fx 'par/nost.ps1')))
+        $out = & $psExe -NoProfile -File (Join-Path $fx 'par.ps1') st -SelfTest 2>&1
+        Check 'AC2 <cmd> -SelfTest runs its self-test, exit code passes through' ($LASTEXITCODE -eq 7 -and "$out" -match 'selftest-ran')
+        $out = & $psExe -NoProfile -File (Join-Path $fx 'par.ps1') zzz -SelfTest 2>&1
+        Check 'AC3 unknown name with -SelfTest fails' ($LASTEXITCODE -ne 0 -and "$out" -match 'Unknown command' -and "$out" -notmatch 'SELF-TEST')
+        $out = & $psExe -NoProfile -File (Join-Path $fx 'par.ps1') nost -SelfTest 2>&1
+        Check 'AC4 command without -SelfTest fails and does not run' ($LASTEXITCODE -ne 0 -and "$out" -match 'no -SelfTest' -and -not (Test-Path $mark))
+        # AC1 is this run itself: 'par.ps1 -SelfTest' with no command reached the dispatcher self-test.
 
         # Windows PowerShell 5.1 reads BOM-less files as ANSI: every par script must parse there (keep them ASCII).
         $ps51 = Get-Command powershell.exe -ErrorAction SilentlyContinue
@@ -125,6 +150,10 @@ if (-not $script) {
     Write-Host 'Usage: scripts/par.ps1 <command> [args...]'
     $cmds = Get-ParCommands $dir
     Write-Host ('Known commands: ' + $(if ($cmds) { $cmds -join ', ' } else { '(none yet)' }))
+    exit 2
+}
+if ($SelfTest -and -not (Test-HasSelfTest $script)) {
+    Write-Host "Command '$Command' has no -SelfTest parameter. Nothing was run."
     exit 2
 }
 # A child process, so that named parameters (-Max 4) bind by name. Array splatting would bind them by position.

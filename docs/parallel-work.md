@@ -3,6 +3,7 @@
 Past waves failed in five ways: a session edited files outside its ticket's `Files` list, one session committed without approval, four tickets edited `move.go` at once, five sessions failed because the repo was not trusted, and the orchestrator ran out of context. These rules stop each of them.
 
 Tools: `scripts/par.ps1 <command>` (commands live in `scripts/par/`). State lives in `.par/state.json` (ignored by git) and in the ticket files.
+Self-tests: `scripts/par.ps1 -SelfTest` runs the dispatcher self-test. `scripts/par.ps1 <command> -SelfTest` runs the self-test of that command, and fails when the command has no `-SelfTest`.
 
 Names: every branch and session name follows [parallel-work/naming.md](parallel-work/naming.md).
 

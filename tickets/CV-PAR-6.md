@@ -7,11 +7,11 @@
 | **Priority** | Low |
 | **Component** | shared |
 | **Labels** | process, powershell, tooling |
-| **Status** | To Do |
+| **Status** | Done |
 | **Source** | CV-PAR-2 report: `par.ps1 plan -SelfTest` runs the dispatcher self-test, not the plan self-test |
 | **Depends on** | CV-PAR-1 (dispatcher), CV-PAR-2 (`plan.ps1` has `-SelfTest`) |
 | **Files** | `scripts/par.ps1`, `docs/parallel-work.md` |
-| **Wave** | |
+| **Wave** | 2 |
 
 ## Problem
 
@@ -27,11 +27,11 @@ Out of scope: new self-tests for the other command scripts, and a "run all self-
 
 ## Acceptance criteria
 
-- [ ] **AC1** Given `par.ps1 -SelfTest` with no command, when it runs, then it runs the dispatcher self-test as before.
-- [ ] **AC2** Given a command script that has `-SelfTest`, when `par.ps1 <command> -SelfTest` runs, then that script's self-test runs and its exit code is the exit code of `par.ps1`.
-- [ ] **AC3** (failure case) Given an unknown command name, when `par.ps1 <name> -SelfTest` runs, then it prints the "Unknown command" message and exits non-zero. No self-test runs.
-- [ ] **AC4** Given a command script without a `-SelfTest` parameter, when `par.ps1 <command> -SelfTest` runs, then the script exits non-zero with a clear message. It does not run the command for real.
-- [ ] **AC-T** The dispatcher self-test covers AC1 to AC4 with fixture scripts in a temporary folder. The real repo and the real `.par/` stay untouched.
+- [x] **AC1** Given `par.ps1 -SelfTest` with no command, when it runs, then it runs the dispatcher self-test as before.
+- [x] **AC2** Given a command script that has `-SelfTest`, when `par.ps1 <command> -SelfTest` runs, then that script's self-test runs and its exit code is the exit code of `par.ps1`.
+- [x] **AC3** (failure case) Given an unknown command name, when `par.ps1 <name> -SelfTest` runs, then it prints the "Unknown command" message and exits non-zero. No self-test runs.
+- [x] **AC4** Given a command script without a `-SelfTest` parameter, when `par.ps1 <command> -SelfTest` runs, then the script exits non-zero with a clear message. It does not run the command for real.
+- [x] **AC-T** The dispatcher self-test covers AC1 to AC4 with fixture scripts in a temporary folder. The real repo and the real `.par/` stay untouched.
 
 ## Out of scope
 
@@ -40,6 +40,6 @@ Out of scope: new self-tests for the other command scripts, and a "run all self-
 
 ## Implementation notes (fill in after the work)
 
-- What changed:
-- How it was verified:
+- What changed: `par.ps1` already passed `-SelfTest` on to the command script. New `Test-HasSelfTest` parses the target's `param` block (no run). `par.ps1 <cmd> -SelfTest` on a script without `-SelfTest` prints "has no -SelfTest parameter. Nothing was run." and exits 2. The dispatcher self-test runs a copy of `par.ps1` with fixture commands in a temp folder for AC2 to AC4. One line in `docs/parallel-work.md`.
+- How it was verified: `scripts/par.ps1 -SelfTest` passes (34 checks, AC1 is that run itself). `par.ps1 status -SelfTest` and `par.ps1 name -SelfTest` pass through the dispatcher with exit 0.
 - Known limits: AC4 needs a check that the target script declares `-SelfTest` (for example, read its `param` block), because `-File` with an unknown switch can run the script body.
