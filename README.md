@@ -251,7 +251,7 @@ States are `copying`, `copied`, `renamed`, `linked`, `done`, `undone` and `rolle
 cleanvibe doctor [--purge-old [--yes]]
 ```
 
-Reports, for each finished move and corral, `OK` or a finding (`TARGET_OFFLINE`, `DANGLING_JUNCTION`, `CLOBBERED_BY_UPDATER`, `JUNCTION_ELSEWHERE`, `LEFTOVER_OLD`, `UNFINISHED`, `CORRAL_ITEMS`). Exit code 1 on any finding. Reads only. `--purge-old --yes` removes leftover `.cleanvibe-old` folders of `done` moves. See `docs/move.md`.
+Reports, for each finished move and corral, `OK` or a finding (`TARGET_OFFLINE`, `DANGLING_JUNCTION`, `CLOBBERED_BY_UPDATER`, `JUNCTION_ELSEWHERE`, `LEFTOVER_OLD`, `UNFINISHED`, `CORRAL_ITEMS`). Exit code 1 on any finding. Reads only. `--purge-old --yes` removes leftover `.cleanvibe-old` folders of `done` moves that have no other finding. See `docs/move.md`.
 
 ## Rules file
 

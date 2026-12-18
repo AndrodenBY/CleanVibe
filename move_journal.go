@@ -247,6 +247,12 @@ func isEmptyDir(p string) bool {
 
 // rollback puts the source back for a record that stopped before "done".
 func rollback(r *record) error {
+	// From "linked" on, finishMove may have started to delete the backup, and the verified copy at Dst is
+	// the only complete one. Never restore the backup and delete Dst then (target offline, junction gone).
+	if r.State == stLinked && !r.Same {
+		return fmt.Errorf("%s is the complete copy and the backup %s may be partly deleted; reconnect %s if it is offline and run cleanvibe undo, else make %s a junction to %s",
+			r.Dst, r.Old, r.Dst, r.Src, r.Dst)
+	}
 	if probe := r.Src + probeSuffix; !exists(r.Src) && exists(probe) { // crash between the two probe renames
 		if err := os.Rename(probe, r.Src); err != nil {
 			return err

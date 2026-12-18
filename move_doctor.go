@@ -97,10 +97,15 @@ func diagnose(r record) []finding {
 		add(dgDangling, "%s: junction target %s is missing", r.Src, r.Dst)
 	}
 	if r.Old != "" && exists(r.Old) {
+		// The backup may be the only good copy when the move has any other finding: never purge it then.
+		purge, note := r.Old, ", remove with doctor --purge-old --yes"
+		if len(fs) > 0 {
+			purge, note = "", "; it may be the only good copy, --purge-old keeps it until the problem above is fixed"
+		}
 		if r.KeepBackup {
-			fs = append(fs, finding{Kind: dgKept, Msg: fmt.Sprintf("%s: kept backup %s (%s), remove with doctor --purge-old --yes", r.Src, r.Old, human(dirSize(r.Old))), purge: r.Old})
+			fs = append(fs, finding{Kind: dgKept, Msg: fmt.Sprintf("%s: kept backup %s (%s)%s", r.Src, r.Old, human(dirSize(r.Old)), note), purge: purge})
 		} else {
-			fs = append(fs, finding{Kind: dgLeftover, Msg: fmt.Sprintf("%s: leftover backup %s (%s)", r.Src, r.Old, human(dirSize(r.Old))), purge: r.Old})
+			fs = append(fs, finding{Kind: dgLeftover, Msg: fmt.Sprintf("%s: leftover backup %s (%s)%s", r.Src, r.Old, human(dirSize(r.Old)), note), purge: purge})
 		}
 	}
 	return fs

@@ -246,6 +246,21 @@ func TestMove_Doctor_KeepBackup_PurgeRemovesKept(t *testing.T) {
 	contains(t, out, "removed", old)
 }
 
+// Audit M1: when the target copy is gone, the backup is the last copy. --purge-old --yes must keep it.
+func TestMove_Doctor_PurgeKeepsBackupOfBrokenMove(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		src, old := doneMoveWithOld(t, keep)
+		tgt, _ := readJunction(src)
+		os.RemoveAll(tgt) // DANGLING_JUNCTION
+		var err error
+		out := captureOut(func() { err = doctor([]string{"--purge-old", "--yes"}) })
+		if err == nil || !exists(old) {
+			t.Fatalf("keep=%v: last copy removed or no error (%v):\n%s", keep, err, out)
+		}
+		contains(t, out, "DANGLING_JUNCTION", "only good copy")
+	}
+}
+
 func TestMove_Doctor_AC6_P_ClobberedReportedAndUndoRefuses(t *testing.T) {
 	src, dst := doneMove(t)
 	os.Remove(src)

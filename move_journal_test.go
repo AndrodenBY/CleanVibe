@@ -198,15 +198,48 @@ func TestMove_T4_P11_RecoverLinkedFinishes(t *testing.T) {
 	}
 }
 
-// CV-QA-7: was TestT4_P12_RecoverLinkedNoJunctionRollsBack.
-func TestMove_T4_P12_RecoverLinkedNoJunctionRollsBack(t *testing.T) {
+// CV-QA-7: was TestT4_P12_RecoverLinkedNoJunctionRollsBack. Audit M2: from "linked" the backup may be
+// partly deleted, so recovery keeps both folders and the record unfinished instead of rolling back.
+func TestMove_T4_P12_RecoverLinkedNoJunctionKeepsCopy(t *testing.T) {
 	isolate(t)
 	_, src, dst := plan(t)
 	old := src + ".cleanvibe-old"
 	os.Rename(src, old)
 	mkApp(t, dst)
 	rec(src, dst, stLinked, false).save()
-	recoverAndCheckRolledBack(t, src, dst)
+	out := captureOut(func() { recoverMoves() })
+	if !intact(dst) || !exists(old) || lastState(t) != stLinked {
+		t.Fatalf("copy or backup touched, or state changed (state %s):\n%s", lastState(t), out)
+	}
+	if !strings.Contains(out, "could not recover") {
+		t.Fatalf("no message:\n%s", out)
+	}
+}
+
+// Audit M2: crash while finishMove deletes the backup, target drive offline at the next run.
+// The partial backup must not come back as the app, and the record must stay unfinished.
+func TestMove_T4_RecoverLinkedTargetOfflineKeepsPartialBackup(t *testing.T) {
+	isolate(t)
+	_, src, dst := plan(t)
+	old := src + ".cleanvibe-old"
+	os.Rename(src, old)
+	mkApp(t, dst)
+	if err := makeJunction(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(filepath.Join(old, "sub")) // partly deleted backup
+	off := dst + ".offline"
+	os.Rename(dst, off) // the target drive is gone
+	rec(src, dst, stLinked, false).save()
+	captureOut(func() { recoverMoves() })
+	if !isJunction(src) || !exists(old) || lastState(t) != stLinked {
+		t.Fatalf("recovery acted on an offline target (state %s)", lastState(t))
+	}
+	os.Rename(off, dst) // drive back: the next recovery finishes the move
+	captureOut(func() { recoverMoves() })
+	if !isJunction(src) || !intact(dst) || exists(old) || lastState(t) != stDone {
+		t.Fatalf("not finished after the drive came back (state %s)", lastState(t))
+	}
 }
 
 // CV-QA-7: was TestT4_P13_RecoverSkipsFinalRecords.

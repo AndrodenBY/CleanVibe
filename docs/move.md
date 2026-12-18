@@ -77,7 +77,7 @@ States: `copying`, `copied`, `renamed`, `linked`, `done`, `undone`, `rolledback`
 | Junction fails | Source renamed back, target removed | Check the rights on the parent folder and retry. |
 | Registry update fails (only with `--update-registry`) | Move is complete, a warning prints | Run as admin and use `undo` then `move --update-registry` again, or edit `InstallLocation` by hand. |
 | Backup not fully removed | Move is complete, a warning prints | Delete `<appdir>.cleanvibe-old` by hand. |
-| Crash or power loss | Depends on the state | Run `cleanvibe undo` with no argument (or any `move`). It repairs: state `linked` with a junction is finished. An earlier state is rolled back (a half probe is renamed back first). If it cannot, it prints what to fix by hand. |
+| Crash or power loss | Depends on the state | Run `cleanvibe undo` with no argument (or any `move`). It repairs: state `linked` with a junction to a present target is finished. A move to another drive in state `linked` is never rolled back, because the backup may be partly deleted. When the target is offline or the junction is gone, the record stays unfinished and recovery prints what to do (reconnect the drive and run `undo` again). An earlier state is rolled back (a half probe is renamed back first). If it cannot, it prints what to fix by hand. |
 | Undo: target missing, no junction, app running | Nothing changed | Fix the cause. `undo` refuses with a message. |
 
 ## Undo
@@ -140,7 +140,7 @@ By default the `.cleanvibe-old` backup is removed once the junction exists, beca
 
 A damaged `moves.json` or `corrals.json` stops doctor with a message and exit 1. It does not use the `.bak` and changes nothing.
 
-`--purge-old` lists leftover `.cleanvibe-old` folders. Without `--yes` it only prints "would remove". With `--yes` it takes the lock and removes them, but only for records in state `done`. A backup of an unfinished record is kept. `clean --reclaim` is unchanged.
+`--purge-old` lists leftover `.cleanvibe-old` folders. Without `--yes` it only prints "would remove". With `--yes` it takes the lock and removes them, but only for records in state `done` that have no other finding. When the record also has a finding such as `TARGET_OFFLINE` or `DANGLING_JUNCTION`, the backup may be the only good copy, so it is kept and the line says so. A backup of an unfinished record is kept. `clean --reclaim` is unchanged.
 
 ### Resolve CLOBBERED_BY_UPDATER
 
