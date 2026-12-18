@@ -25,3 +25,6 @@ dist/
 
 # Parallel-work ledger (local state)
 .par/
+
+# Benchmark runs (scripts/bench.ps1)
+reports/bench-*/
