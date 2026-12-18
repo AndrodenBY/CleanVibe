@@ -10,8 +10,21 @@ import (
 	"sync"
 )
 
+// scanCountFn is nil in production. Benchmarks set it to count each folder opened (dir=true)
+// and each file visited by dirSize, clDetectItems and clean's eat.
+var scanCountFn func(dir bool)
+
+func scanTick(dir bool) {
+	if scanCountFn != nil {
+		scanCountFn(dir)
+	}
+}
+
 func dirSize(p string) (n int64) {
 	filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && (d.IsDir() || d.Type().IsRegular()) {
+			scanTick(d.IsDir())
+		}
 		if err == nil && d.Type().IsRegular() {
 			if i, e := d.Info(); e == nil {
 				n += i.Size()

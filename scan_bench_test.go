@@ -2,10 +2,14 @@
 
 package main
 
-// CV-SCAN-1 spike: times dirSize and clDetectItems on synthetic trees, then a prototype
-// (bounded worker pool + per-run size cache). Heavy, so it runs only with SCAN_BENCH=1:
-//   $env:SCAN_BENCH=1; go test -run TestScan_Bench -v -timeout 60m
-// Every tree lives under t.TempDir() (inside %TEMP%) and is deleted at the end.
+// Scan benchmarks (CV-SCAN-1 spike, CV-SCAN-4): dirSize and clDetectItems on synthetic trees,
+// next to prototypes (bounded worker pool, per-run size cache, parallel sub-folder walk).
+//   go test -run '^$' -bench '^BenchmarkScan_' -benchtime 3x -count 6 . | benchstat -
+// The trees are built once into %TEMP%\cleanvibe-bench-<benchVer> and kept, so later runs do not
+// rebuild 420,000 files (and Defender does not scan them again). -short runs the "deep" tree only.
+// Each sub-benchmark also reports the exact work of one op: dirs/op (folders opened), files/op
+// (files visited), dirsize/op (dirSize calls), owners/op (owner lookups), and ns/file (time per
+// file of the tree, so variants on one tree compare directly).
 
 import (
 	"fmt"
@@ -16,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -73,6 +78,7 @@ func sizesPool(folders []string, workers int, fn func(string) int64) []int64 {
 // dirSizePar is dirSize with sub-folders walked in parallel (helps one huge folder).
 // A goroutine is spawned only when a slot is free, otherwise the caller walks inline: no deadlock.
 func dirSizePar(p string, sem chan struct{}) int64 {
+	scanTick(true)
 	ents, err := os.ReadDir(p)
 	if err != nil {
 		return 0
@@ -83,6 +89,7 @@ func dirSizePar(p string, sem chan struct{}) int64 {
 	for _, e := range ents {
 		switch {
 		case e.Type().IsRegular():
+			scanTick(false)
 			if i, err := e.Info(); err == nil {
 				n += i.Size()
 			}
@@ -129,12 +136,16 @@ func detectPar(known, keep []string, workers int) []*clItem {
 		base := strings.Count(root, `\`)
 		fn := func(p string, d fs.DirEntry, err error) error {
 			if err != nil || !d.IsDir() || p == root {
+				if err == nil && d.Type().IsRegular() {
+					scanTick(false)
+				}
 				return nil
 			}
 			if fi, e := d.Info(); e != nil || clIsLink(fi) || strings.Count(p, `\`)-base > 6 || strings.EqualFold(d.Name(), "Packages") {
 				return filepath.SkipDir
 			}
 			if !names[strings.ToLower(d.Name())] {
+				scanTick(true)
 				return nil
 			}
 			mu.Lock()
@@ -188,7 +199,10 @@ func detectPar(known, keep []string, workers int) []*clItem {
 	return out
 }
 
-// ---- tree builders ----
+// ---- fixture trees: built once into a persistent folder ----
+
+// benchVer names the fixture folder. Bump it when a builder changes a tree's layout.
+const benchVer = "v1"
 
 func benchSparse(path string, size int64) error {
 	f, err := os.Create(path)
@@ -223,74 +237,106 @@ func parallelDo(n int, fn func(i int)) {
 	wg.Wait()
 }
 
-func buildBig(t *testing.T, root string) { // 1000 sparse files x 100 MB in 10 folders = 100 GB logical
+// writeFiles makes folder d with n files f000, f001, ... that hold data.
+func writeFiles(tb testing.TB, d string, n int, data []byte) {
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		tb.Error(err)
+		return
+	}
+	for j := 0; j < n; j++ {
+		if err := os.WriteFile(filepath.Join(d, fmt.Sprintf("f%03d", j)), data, 0o644); err != nil {
+			tb.Error(err)
+			return
+		}
+	}
+}
+
+func buildBig(tb testing.TB, root string) { // 1000 sparse files x 100 MB in 10 folders = 100 GB logical
 	data := make([]string, 10)
 	for i := range data {
 		data[i] = filepath.Join(root, fmt.Sprintf("d%02d", i))
-		os.MkdirAll(data[i], 0o755)
+		if err := os.MkdirAll(data[i], 0o755); err != nil {
+			tb.Error(err)
+			return
+		}
 	}
 	parallelDo(1000, func(i int) {
 		if err := benchSparse(filepath.Join(data[i%10], fmt.Sprintf("f%04d.bin", i)), 100<<20); err != nil {
-			t.Error(err)
+			tb.Error(err)
 		}
 	})
 }
 
-func buildSmall(t *testing.T, root string) { // 200,000 x 1 KB in 2000 folders (100 each), all under root\app
+func buildSmall(tb testing.TB, root string) { // 200,000 x 1 KB in 2000 folders (100 each), all under root\app
 	kb := make([]byte, 1024)
-	parallelDo(2000, func(i int) {
-		d := filepath.Join(root, "app", fmt.Sprintf("d%04d", i))
-		os.MkdirAll(d, 0o755)
-		for j := 0; j < 100; j++ {
-			if err := os.WriteFile(filepath.Join(d, fmt.Sprintf("f%03d", j)), kb, 0o644); err != nil {
-				t.Error(err)
-				return
-			}
-		}
-	})
+	parallelDo(2000, func(i int) { writeFiles(tb, filepath.Join(root, "app", fmt.Sprintf("d%04d", i)), 100, kb) })
 }
 
-func buildDeep(t *testing.T, root string) { // 20 levels, 500 files per level
+func buildDeep(tb testing.TB, root string) { // 20 levels, 500 files per level
 	d := filepath.Join(root, "deep")
 	for l := 0; l < 20; l++ {
 		d = filepath.Join(d, fmt.Sprintf("level%02d", l))
-		os.MkdirAll(d, 0o755)
-		for j := 0; j < 500; j++ {
-			os.WriteFile(filepath.Join(d, fmt.Sprintf("f%03d", j)), []byte("x"), 0o644)
-		}
+		writeFiles(tb, d, 500, []byte("x"))
 	}
 }
 
-func buildAppData(t *testing.T, local string) { // 300 apps x (Cache 300 + Logs 100 + data 300 files), depth 3
+// buildAppData: root\Local holds 300 apps x (Cache 300 + Logs 100 + data 300 files), root\Roaming is empty.
+func buildAppData(tb testing.TB, root string) {
+	if err := os.MkdirAll(filepath.Join(root, "Roaming"), 0o755); err != nil {
+		tb.Error(err)
+		return
+	}
+	kb := make([]byte, 1024)
 	parallelDo(300, func(i int) {
-		a := filepath.Join(local, fmt.Sprintf("App%03d", i))
-		for _, sub := range []struct {
-			d string
-			n int
-		}{{`Cache`, 300}, {`Logs`, 100}, {`User Data\Default`, 300}} {
-			d := filepath.Join(a, sub.d)
-			os.MkdirAll(d, 0o755)
-			for j := 0; j < sub.n; j++ {
-				os.WriteFile(filepath.Join(d, fmt.Sprintf("f%03d", j)), make([]byte, 1024), 0o644)
-			}
-		}
+		a := filepath.Join(root, "Local", fmt.Sprintf("App%03d", i))
+		writeFiles(tb, filepath.Join(a, "Cache"), 300, kb)
+		writeFiles(tb, filepath.Join(a, "Logs"), 100, kb)
+		writeFiles(tb, filepath.Join(a, `User Data\Default`), 300, kb)
 	})
 }
 
-// ---- timing ----
+type benchFix struct {
+	name  string
+	files int // files in the tree: ns/file divides by this
+	build func(testing.TB, string)
+}
 
-func med(fn func()) (first, warm time.Duration) {
-	t0 := time.Now()
-	fn()
-	first = time.Since(t0)
-	var d []time.Duration
-	for i := 0; i < 3; i++ {
-		t0 = time.Now()
-		fn()
-		d = append(d, time.Since(t0))
+var (
+	fixBig     = benchFix{"big", 1000, buildBig}
+	fixSmall   = benchFix{"small", 200000, buildSmall}
+	fixDeep    = benchFix{"deep", 10000, buildDeep}
+	fixAppData = benchFix{"appdata", 210000, buildAppData}
+)
+
+// benchTree returns the folder of tree f under $CLEANVIBE_BENCH_ROOT (default
+// %TEMP%\cleanvibe-bench-<benchVer>; a custom root does not hold the version) and builds it
+// when its marker is missing. The marker is written last and lives outside the tree, so a
+// half-built tree is built again and the marker is never counted as a tree file.
+func benchTree(b *testing.B, f benchFix) string {
+	if testing.Short() && f.name != "deep" {
+		b.Skip("heavy tree: skipped with -short")
 	}
-	sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
-	return first, d[1]
+	base := os.Getenv("CLEANVIBE_BENCH_ROOT") // bench_cold.ps1 points it at a VHDX folder
+	if base == "" {
+		base = filepath.Join(os.TempDir(), "cleanvibe-bench-"+benchVer)
+	}
+	dir, mark := filepath.Join(base, f.name), filepath.Join(base, f.name+".done")
+	if _, err := os.Stat(mark); err == nil {
+		return dir
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		b.Fatal(err)
+	}
+	t0 := time.Now()
+	f.build(b, dir)
+	if b.Failed() {
+		b.FailNow()
+	}
+	if err := os.WriteFile(mark, nil, 0o644); err != nil {
+		b.Fatal(err)
+	}
+	b.Logf("built %s in %.1fs", dir, time.Since(t0).Seconds())
+	return dir
 }
 
 func children(p string) (out []string) {
@@ -310,112 +356,120 @@ func sum(v []int64) (n int64) {
 	return
 }
 
-func TestScan_Bench(t *testing.T) {
-	if os.Getenv("SCAN_BENCH") != "1" {
-		t.Skip("set SCAN_BENCH=1 to run the scan benchmark spike")
-	}
-	root := t.TempDir()
-	t.Setenv("CLEANVIBE_HOME", filepath.Join(root, "home")) // never the real moves.json
-	row := func(tree string, files int, gb float64, variant string, first, warm time.Duration) {
-		fmt.Printf("| %-22s | %7d | %6.1f | %-34s | %8.3f | %8.3f |\n", tree, files, gb, variant, first.Seconds(), warm.Seconds())
-	}
-	fmt.Println("| tree | files | GB | variant | first run s | warm median s |")
+// ---- timing and work counters ----
 
-	type tree struct {
-		name  string
-		files int
-		gb    float64
-		dir   string
-		build func(*testing.T, string)
-	}
-	trees := []tree{
-		{"big (sparse 100MB)", 1000, 100, filepath.Join(root, "big"), buildBig},
-		{"small (1KB x 200k)", 200000, 0.2, filepath.Join(root, "small"), buildSmall},
-		{"deep (20 levels)", 10000, 0, filepath.Join(root, "deep"), buildDeep},
-	}
-	for _, tr := range trees {
-		os.MkdirAll(tr.dir, 0o755)
-		t0 := time.Now()
-		tr.build(t, tr.dir)
-		fmt.Printf("# built %s in %.1fs\n", tr.name, time.Since(t0).Seconds())
-		// "one folder" = the whole tree is one app folder; "many folders" = its children are the units.
-		one := []string{tr.dir}
-		many := children(tr.dir)
-		if tr.name[:5] == "small" {
-			many = children(filepath.Join(tr.dir, "app")) // 2000 units
-			one = []string{filepath.Join(tr.dir, "app")}
+// benchRun runs fn once with the work counters on and checks its result with ok (not timed).
+// Then it times fn with the counters off and reports the counted work of that one op.
+// The counters go through scanCountFn, dirSizeFn and clOwnerExesFn: fn must call dirSizeFn, not dirSize.
+func benchRun[T any](b *testing.B, files int, fn func() T, ok func(T) bool) {
+	var dirs, nfiles, sizes, owners atomic.Int64
+	oldS, oldD, oldO := scanCountFn, dirSizeFn, clOwnerExesFn
+	scanCountFn = func(dir bool) {
+		if dir {
+			dirs.Add(1)
+		} else {
+			nfiles.Add(1)
 		}
-		want := dirSize(one[0])
+	}
+	dirSizeFn = func(p string) int64 { sizes.Add(1); return oldD(p) }
+	clOwnerExesFn = func(p string) []string { owners.Add(1); return oldO(p) }
+	got := fn()
+	scanCountFn, dirSizeFn, clOwnerExesFn = oldS, oldD, oldO
+	if !ok(got) {
+		b.Fatal("result differs from the serial reference")
+	}
+	for b.Loop() {
+		fn()
+	}
+	b.ReportMetric(float64(dirs.Load()), "dirs/op")
+	b.ReportMetric(float64(nfiles.Load()), "files/op")
+	b.ReportMetric(float64(sizes.Load()), "dirsize/op")
+	b.ReportMetric(float64(owners.Load()), "owners/op")
+	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/float64(files), "ns/file")
+}
 
-		f, w := med(func() { dirSize(one[0]) })
-		row(tr.name, tr.files, tr.gb, "serial dirSize (1 folder)", f, w)
-		f, w = med(func() {
-			if got := dirSizePar(one[0], make(chan struct{}, 16)); got != want {
-				t.Errorf("dirSizePar %d != %d", got, want)
+// BenchmarkScan_DirSize sizes each tree with dirSize and the prototypes. The "1" variants size
+// the whole tree as one folder, the "Many" variants size its sub-folders as separate units.
+func BenchmarkScan_DirSize(b *testing.B) {
+	b.Setenv("CLEANVIBE_HOME", b.TempDir()) // never the real moves.json
+	for _, f := range []benchFix{fixBig, fixSmall, fixDeep} {
+		b.Run(f.name, func(b *testing.B) {
+			one := benchTree(b, f)
+			if f.name == "small" {
+				one = filepath.Join(one, "app") // 2000 units
 			}
-		})
-		row(tr.name, tr.files, tr.gb, "recursive parallel, 16 (1 folder)", f, w)
-		f, w = med(func() { sizesPool(one, 16, dirSize) })
-		row(tr.name, tr.files, tr.gb, "pool 16 over [1 folder]", f, w)
-
-		f, w = med(func() {
-			for _, m := range many {
-				dirSize(m)
+			many := children(one)
+			want := dirSize(one)
+			run := func(name string, fn func() int64) {
+				b.Run(name, func(b *testing.B) { benchRun(b, f.files, fn, func(n int64) bool { return n == want }) })
 			}
-		})
-		row(tr.name, tr.files, tr.gb, fmt.Sprintf("serial over %d folders", len(many)), f, w)
-		for _, k := range []int{8, 16} {
-			f, w = med(func() {
-				if got := sum(sizesPool(many, k, dirSize)); got != want {
-					t.Errorf("pool %d: %d != %d", k, got, want)
-				}
-			})
-			row(tr.name, tr.files, tr.gb, fmt.Sprintf("pool %d over %d folders", k, len(many)), f, w)
-		}
-
-		// size cache: 3 consumers (measure, clean, apps) ask for the same folders
-		f, w = med(func() {
-			for r := 0; r < 3; r++ {
+			run("serial1", func() int64 { return dirSizeFn(one) })
+			run("recursive16", func() int64 { return dirSizePar(one, make(chan struct{}, 16)) })
+			run("serialMany", func() (n int64) {
 				for _, m := range many {
-					dirSize(m)
+					n += dirSizeFn(m)
 				}
-			}
+				return
+			})
+			run("dirSizes8Many", func() int64 { return sum(dirSizes(many)) }) // production pool
+			run("pool16Many", func() int64 { return sum(sizesPool(many, 16, dirSizeFn)) })
+			// size cache: 3 consumers (measure, clean, apps) ask for the same folders
+			run("3passNoCache", func() (n int64) {
+				for r := 0; r < 3; r++ {
+					n = 0
+					for _, m := range many {
+						n += dirSizeFn(m)
+					}
+				}
+				return
+			})
+			run("3passCache16", func() (n int64) {
+				c := newSizeCache(dirSizeFn)
+				for r := 0; r < 3; r++ {
+					n = sum(sizesPool(many, 16, c.size))
+				}
+				return
+			})
 		})
-		row(tr.name, tr.files, tr.gb, "3 passes, no cache, serial", f, w)
-		f, w = med(func() {
-			c := newSizeCache(dirSize)
-			for r := 0; r < 3; r++ {
-				sizesPool(many, 16, c.size)
-			}
-		})
-		row(tr.name, tr.files, tr.gb, "3 passes, cache + pool 16", f, w)
 	}
+}
 
-	// cache detection: needs LOCALAPPDATA / APPDATA, both pointed at temp folders.
-	local, roam := filepath.Join(root, "Local"), filepath.Join(root, "Roaming")
-	os.MkdirAll(roam, 0o755)
-	t0 := time.Now()
-	buildAppData(t, local)
-	fmt.Printf("# built appdata in %.1fs\n", time.Since(t0).Seconds())
-	t.Setenv("LOCALAPPDATA", local)
-	t.Setenv("APPDATA", roam)
-	var base []*clItem
-	f, w := med(func() { base = clDetectItems(nil, nil) })
-	row("appdata (300 apps)", 210000, 0.2, "clDetectItems serial", f, w)
+// BenchmarkScan_Detect runs cache detection on 300 fake apps (210,000 files) under fake
+// LOCALAPPDATA and APPDATA: clDetectItems, the spike prototype (no owner lookup), and a bare WalkDir.
+func BenchmarkScan_Detect(b *testing.B) {
+	b.Setenv("CLEANVIBE_HOME", b.TempDir()) // never the real moves.json
+	dir := benchTree(b, fixAppData)
+	local := filepath.Join(dir, "Local")
+	b.Setenv("LOCALAPPDATA", local)
+	b.Setenv("APPDATA", filepath.Join(dir, "Roaming"))
+	base := clDetectItems(nil, nil) // also builds the shared owner index, so no op pays for it
+	if len(base) == 0 {
+		b.Fatal("clDetectItems found nothing in the fixture")
+	}
+	same := func(got []*clItem) bool { return sameItems(base, got) }
+	b.Run("clDetectItems", func(b *testing.B) {
+		benchRun(b, fixAppData.files, func() []*clItem { return clDetectItems(nil, nil) }, same)
+	})
 	for _, k := range []int{8, 16} {
-		var got []*clItem
-		f, w = med(func() { got = detectPar(nil, nil, k) })
-		row("appdata (300 apps)", 210000, 0.2, fmt.Sprintf("detect parallel, pool %d", k), f, w)
-		if !sameItems(base, got) {
-			t.Errorf("detectPar(%d) differs from clDetectItems", k)
-		}
+		b.Run(fmt.Sprintf("detectPar%d", k), func(b *testing.B) {
+			benchRun(b, fixAppData.files, func() []*clItem { return detectPar(nil, nil, k) }, same)
+		})
 	}
 	// walk part only: how much of the detect time is the tree walk, how much the measures
-	f, w = med(func() {
-		filepath.WalkDir(local, func(p string, d fs.DirEntry, err error) error { return nil })
+	b.Run("bareWalkDir", func(b *testing.B) {
+		benchRun(b, fixAppData.files, func() (n int) {
+			filepath.WalkDir(local, func(_ string, d fs.DirEntry, err error) error {
+				if err == nil && (d.IsDir() || d.Type().IsRegular()) {
+					scanTick(d.IsDir())
+					if !d.IsDir() {
+						n++
+					}
+				}
+				return nil
+			})
+			return
+		}, func(n int) bool { return n == fixAppData.files })
 	})
-	row("appdata (300 apps)", 210000, 0.2, "bare WalkDir of whole tree", f, w)
-	fmt.Println("# trees deleted by t.TempDir cleanup")
 }
 
 // sameItems compares name+size+files of two detect results as sets.

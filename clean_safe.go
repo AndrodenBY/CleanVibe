@@ -133,6 +133,7 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 			}
 		}
 	case fi.IsDir():
+		scanTick(true)
 		ents, err := os.ReadDir(p)
 		if err != nil {
 			st.fail(p, err)
@@ -150,6 +151,7 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 			os.Remove(p) // fails when something stays inside: that is fine
 		}
 	default:
+		scanTick(false)
 		if !o.Cutoff.IsZero() && fi.ModTime().After(o.Cutoff) {
 			st.Recent++
 			return

@@ -158,12 +158,16 @@ func clDetectItems(known []string, keep []string) []*clItem {
 	walk := func(top string, base int) (hits []string) {
 		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || !d.IsDir() {
+				if err == nil && d.Type().IsRegular() {
+					scanTick(false)
+				}
 				return nil
 			}
 			if fi, e := d.Info(); e != nil || clIsLink(fi) || strings.Count(p, `\`)-base > 6 || strings.EqualFold(d.Name(), "Packages") {
 				return filepath.SkipDir
 			}
 			if !names[strings.ToLower(d.Name())] {
+				scanTick(true) // WalkDir opens it next
 				return nil
 			}
 			hits = append(hits, p)
