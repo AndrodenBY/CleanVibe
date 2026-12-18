@@ -8,7 +8,7 @@
 | **Component** | scan |
 | **Labels** | performance, windows, tests |
 | **Status** | To Do |
-| **Source** | Timings of 18 Dec 2026 on `main` (becf285), idle machine: `scan` 41.8 s and 42.4 s, `scan --json` 47.8 s, `clean` dry run 46.4 s, `apps --on-c` 24.2 s. `docs/scan-benchmark-evidence.md` (CV-SCAN-4) |
+| **Source** | Timings of 18 Dec 2026 on `main` (becf285), idle machine: `scan` 41.8 s and 42.4 s, `scan --json` 47.8 s, `clean` dry run 46.4 s, `apps --on-c` 24.2 s. `docs/scan-benchmark-evidence.md` (CV-SCAN-4). One later idle run: 19.9 s wall, 1.12 cores busy on average |
 | **Depends on** | CV-SCAN-4 |
 | **Files** | util.go, clean.go, clean_safe.go, apps_install.go, apps_stowaways.go, scan_phase_test.go, docs/scan-benchmark-evidence.md |
 | **Wave** | |
@@ -33,7 +33,8 @@ This ticket has two steps. First, measure the real `scan` per phase (each rule, 
 - [ ] **AC4** Given the existing scan, apps, orphans and clean fixtures, when they run before and after this ticket, then items, sizes, order and JSON output are the same.
 - [ ] **AC5** (failure case) Given a folder that cannot be read or a junction inside a folder, when it is measured, then it counts as before (unreadable gives 0, junctions are never entered). The run does not stop and nothing is changed on disk.
 - [ ] **AC6** Given the timing runs, when they are recorded, then each run states the idle check (no other `go test`, benchmark or `robocopy` process) and the machine load.
-- [ ] **AC-T** A test or runnable check covers AC1, AC4 and AC5 (`go test ./...` passes, `gofmt -l` is empty, `go vet ./...` passes).
+- [ ] **AC7** Given an idle machine, when `scan` runs, then the average cores busy (process CPU time divided by wall time) is at least 4 on a 12-core machine. Before this ticket it was 1.12 (one run: 22.3 s CPU in 19.9 s wall, 85% kernel time). If 4 is not reachable, the notes show what limits it (for example one folder walked by one worker, or the file system) and record the best value.
+- [ ] **AC-T** A test or runnable check covers AC1, AC4, AC5 and the AC7 measurement (`go test ./...` passes, `gofmt -l` is empty, `go vet ./...` passes).
 
 ## Out of scope
 
