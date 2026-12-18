@@ -382,17 +382,6 @@ func TestClean_CanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction r
 	}
 }
 
-// CV-CLEAN-17 AC1: cost of one deny check for an ordinary path (no ~, so no 8.3 lookup).
-func BenchmarkClean_DeniedCheck(b *testing.B) {
-	p := filepath.Join(os.Getenv("LOCALAPPDATA"), "Temp", "some", "file.tmp")
-	b.ReportAllocs()
-	for b.Loop() {
-		if clDenied(p) {
-			b.Fatal("denied")
-		}
-	}
-}
-
 // clDenyVars are the env vars clBuildDeny reads.
 var clDenyVars = []string{"USERPROFILE", "SystemDrive", "PUBLIC", "ProgramData", "APPDATA", "LOCALAPPDATA",
 	"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "WINDIR"}

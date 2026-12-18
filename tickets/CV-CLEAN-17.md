@@ -47,7 +47,7 @@ Directory-level pruning is not part of this ticket: profile first.
 
 - What changed: `clDenied` (`clean_safe.go`) reads a protected-root table that is built once (`clDenyTable`, held in an `atomic.Pointer`). The table holds the exact roots, the Program Files trees, `WINDIR` and the `clWinAllow` paths, all in `clNorm` form. `clBuildDeny` uses the same `valid()` filter as before. A call only normalizes `p` and compares prefixes with `clNormUnder`, which makes no copy. `clResetDeny()` clears the table (tests only). The test helper `clSetenv(t, k, v)` registers `t.Cleanup(clResetDeny)` before `t.Setenv`. All 66 test calls in 15 files that change a var the table reads now use it. Merged in `8c61799`.
 - How it was verified:
-  - `BenchmarkClean_DeniedCheck` (i5-1235U): before 8.6–10.3 µs, 4976 B, 89 allocs/op. After about 300 ns, 48 B, 1 alloc/op (AC1).
+  - `BenchmarkClean_DeniedCheck` (i5-1235U): before 8.6–10.3 µs, 4976 B, 89 allocs/op. After about 300 ns, 48 B, 1 alloc/op (AC1). Later removed as a duplicate of `BenchmarkDenied` (`scan_bench_test.go`). `TestScan_HotPathAllocs` (`alloc_gate_test.go`) now fails when `clDenied` uses more than 2 allocs.
   - All existing deny tests and the fuzz corpus pass with no change to their checks (AC2).
   - `TestClean_DenyTableFollowsSetenv` (AC3) and `TestClean_DenyTableSkipsEmptyEnv` (AC4: `''`, `.`, `C:\`, `C:` for all 10 vars).
   - `go vet`, `go test -short ./...`, `go test ./...` and `go test -run Fuzz ./...` pass. After the merge into main, the full `go test -count=1 ./...` passed.
