@@ -64,7 +64,7 @@ func homeAudit(ix *ownerIndex, apps []appInfo, home string) (rows []homeRow) {
 			continue
 		}
 		r.Class = "unmatched"
-		if app, ok := ix.ownerOf(p, []string{home}); ok {
+		if app, ok := ix.OwnerOf(p, []string{home}); ok {
 			r.Class, r.Owner = "owned", app
 		} else {
 		hints:

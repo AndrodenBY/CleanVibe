@@ -102,7 +102,7 @@ func TestClean_ChromiumNegative(t *testing.T) { // CV-CLEAN-14 AC2 and the one-m
 	mkChromium(t, filepath.Join(local, "Vendor", "Deep"))
 	// signed app that is a file, not a folder
 	clWrite(t, filepath.Join(local, "Local State"), "x")
-	if u := r.units(); len(u) != 0 {
+	if u := clUnits(r); len(u) != 0 {
 		t.Errorf("units = %v, want none", u)
 	}
 	out, _ := cleanChromium(t, r, true, clEnv{})
@@ -151,7 +151,7 @@ func TestClean_ChromiumLinkAndOverlap(t *testing.T) {
 	mkChromium(t, real)
 	os.MkdirAll(app, 0o755)
 	if err := os.Symlink(real, filepath.Join(app, "Linked")); err == nil {
-		if u := r.units(); len(u) != 0 {
+		if u := clUnits(r); len(u) != 0 {
 			t.Errorf("linked app folder used: %v", u)
 		}
 	}
@@ -235,7 +235,7 @@ func TestClean_ChromiumMagicRejected(t *testing.T) { // CV-CLEAN-15 AC2 (negativ
 	clWrite(t, filepath.Join(app, "Foo", `Crashpad\reports\r.dmp`), "dump")
 	// the-real-index with the SimpleCache magic is not evidence
 	clWrite(t, filepath.Join(app, "Foo", `Code Cache\js\index-dir\the-real-index`), string(clSimpleCacheMagic))
-	if u := r.units(); len(u) != 0 {
+	if u := clUnits(r); len(u) != 0 {
 		t.Fatalf("units = %v, want none", u)
 	}
 	cleanChromium(t, r, true, clEnv{})
@@ -332,7 +332,7 @@ func TestClean_ChromiumEBWebViewRules(t *testing.T) { // EBWebView needs magic, 
 	clWrite(t, filepath.Join(local, "NoMagic", "EBWebView", "Local State"), "{}")
 	clWrite(t, filepath.Join(local, "NoMagic", "EBWebView", "Default", "Preferences"), "{}")
 	clWrite(t, filepath.Join(local, "NoMagic", "EBWebView", "Default", `Cache\Cache_Data\index`), "not-a-cache")
-	if u := r.units(); len(u) != 0 {
+	if u := clUnits(r); len(u) != 0 {
 		t.Errorf("units = %v, want none", u)
 	}
 }
@@ -342,7 +342,7 @@ func TestClean_ChromiumBrowserRootsIgnored(t *testing.T) { // CV-CLEAN-15 AC5 (n
 	mkChromium(t, filepath.Join(local, `Microsoft\Edge\User Data\Default`))
 	mkChromium(t, filepath.Join(local, `Google\Chrome\User Data\Default`))
 	mkChromium(t, filepath.Join(local, `BraveSoftware`))
-	if u := r.units(); len(u) != 0 {
+	if u := clUnits(r); len(u) != 0 {
 		t.Errorf("browser caches listed: %v", u)
 	}
 	for _, rel := range []string{`Google\Chrome`, `Microsoft\Edge\User Data`, `BraveSoftware`, `Mozilla`, `Vivaldi`, `Arc`, `Opera Software`} {

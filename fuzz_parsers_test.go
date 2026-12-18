@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"cleanvibe/internal/vdf"
 )
 
 // CV-QA-7: was FuzzVDF.
@@ -18,7 +20,7 @@ func FuzzApps_VDF(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		_ = parseVDF(s)
+		_ = vdf.Parse(s)
 		_ = steamLibraries(s)
 		if a, ok := steamGame(s, `C:\lib`); ok && (a.Name == "" || a.Dir == "") {
 			t.Fatalf("ok with empty fields: %+v", a)

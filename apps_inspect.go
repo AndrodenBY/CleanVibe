@@ -72,7 +72,7 @@ func (c inspectCtx) owned(root string, dotted bool) (out []inspectFolder) {
 			}
 			name = name[1:]
 		}
-		if app, exact, ok := c.ix.match(name); ok && app == c.a.Name {
+		if app, exact, ok := c.ix.Match(name); ok && app == c.a.Name {
 			f := inspectFolder{Path: p}
 			if !exact {
 				f.Note = "similar name"

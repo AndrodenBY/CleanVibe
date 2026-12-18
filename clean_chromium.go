@@ -155,7 +155,7 @@ type clChromiumApp struct {
 // clChromiumApps looks at first-level folders of every path (they must end in "\*" style roots: only the
 // direct children are checked). Below %LOCALAPPDATA% it also looks at <app>\EBWebView\Default (WebView2).
 // ponytail: the exe guess is the folder name; add a lookup via ownerOf if apps differ.
-func (r clRule) clChromiumApps() []clChromiumApp {
+func clChromiumApps(r clRule) []clChromiumApp {
 	var out []clChromiumApp
 	seen := map[string]bool{}
 	local, _ := clExpand(`%LOCALAPPDATA%`)

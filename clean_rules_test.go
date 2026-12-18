@@ -81,21 +81,6 @@ func TestRules_RuleSafety(t *testing.T) { // CV-CLEAN-7 AC2-AC5
 	}
 }
 
-// CV-QA-7: was TestExpand.
-func TestRules_Expand(t *testing.T) { // CV-CLEAN-2 AC2
-	t.Setenv("CVFOO", `C:\x`)
-	t.Setenv("CVNONE", "")
-	if got, ok := clExpand(`%CVFOO%\a`); !ok || got != `C:\x\a` {
-		t.Errorf("%q %v", got, ok)
-	}
-	if _, ok := clExpand(`%CVNONE%\a`); ok {
-		t.Error("unset var must drop the path")
-	}
-	if _, ok := clExpand(`%CVFOO\a`); ok {
-		t.Error("unbalanced % must drop the path")
-	}
-}
-
 // CV-QA-7: was TestUnitsGlobAndEach.
 func TestRules_UnitsGlobAndEach(t *testing.T) { // CV-CLEAN-2 AC3
 	root := t.TempDir()
@@ -104,30 +89,8 @@ func TestRules_UnitsGlobAndEach(t *testing.T) { // CV-CLEAN-2 AC3
 	}
 	t.Setenv("CVR", root)
 	r := clRule{Paths: []string{`%CVR%\User Data\Default`, `%CVR%\User Data\Profile *`, `%CVUNSET%\x`}, Each: []string{"Cache", "Missing"}}
-	if u := r.units(); len(u) != 2 {
+	if u := clUnits(r); len(u) != 2 {
 		t.Errorf("units = %v", u)
-	}
-}
-
-// CV-QA-7: was TestUserRulesMerge.
-func TestRules_UserRulesMerge(t *testing.T) { // CV-CLEAN-2 AC4, AC5
-	base, _ := clParseRules([]byte(`[{"id":"a","name":"A","kind":"dir","paths":["x"],"safe":true}]`))
-	user, err := clParseRules([]byte(`[{"id":"a","name":"A2","kind":"glob","paths":["y"]},{"id":"b","name":"B","kind":"walk","paths":["z"]}]`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := clMerge(base, user)
-	if len(m) != 2 || m[0].Name != "A2" || m[1].ID != "b" {
-		t.Errorf("%+v", m)
-	}
-	for _, bad := range []string{`[{"id":"a","name":"A","kind":"regex","paths":["x"]}]`, `not json`, `[{"name":"A","kind":"dir","paths":["x"]}]`,
-		`[{"id":"a","name":"A","kind":"dir","paths":["x"]},{"id":"a","name":"A","kind":"dir","paths":["x"]}]`} {
-		if _, err := clParseRules([]byte(bad)); err == nil {
-			t.Errorf("accepted %s", bad)
-		}
-	}
-	if _, err := clParseRules([]byte(`[{"id":"zz","name":"A","kind":"regex","paths":["x"]}]`)); err == nil || !strings.Contains(err.Error(), "zz") {
-		t.Errorf("error must name the rule: %v", err)
 	}
 }
 

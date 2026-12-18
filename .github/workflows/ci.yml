@@ -36,3 +36,14 @@ jobs:
           $second = Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveLetter -ne $env:SystemDrive[0] -and $_.DriveType -eq 'Fixed' -and $_.FileSystem -eq 'NTFS' } | Select-Object -First 1
           if ($second) { ./scripts/twovol.ps1 -Drive "$($second.DriveLetter):" } else { ./scripts/twovol.ps1 }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  internal-linux:
+    # CV-GO-7: the pure packages under internal/ build and test on any OS.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./internal/...
+      - run: go test -count=1 ./internal/...

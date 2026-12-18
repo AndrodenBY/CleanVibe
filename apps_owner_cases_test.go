@@ -8,66 +8,6 @@ import (
 	"testing"
 )
 
-// CV-QA-7: was TestOwnerCases.
-func TestApps_OwnerCases(t *testing.T) {
-	L, R := `C:\U\AppData\Local`, `C:\U\AppData\Roaming`
-	roots := []string{L, R}
-	ix := newOwnerIndex([]appInfo{
-		{Name: "Visual Studio Code", Publisher: "Microsoft Corporation", Exes: []string{"Code.exe"}},
-		{Name: "Foobar Studio", Publisher: "Acme"},
-		{Name: "Foobar"},
-		{Name: "Zeta Tool", Publisher: "Acme"},
-		{Name: "Prögramm Ünï 日本", Publisher: "Müller GmbH"},
-		{Name: "Big Editor Pro 2", Publisher: "Pubco Inc", Exes: []string{"bigeditor.exe"}},
-		{Name: "Codec Pack"},
-		{Name: "", Publisher: "", Exes: nil},
-		{Name: "My_App-Name.x64 Software"},
-	})
-	cases := []struct {
-		id, path, want string
-	}{
-		{"P1", L + `\Visual Studio Code\x`, "Visual Studio Code"},
-		{"P2", L + `\VISUAL studio CODE`, "Visual Studio Code"},
-		{"P3", R + `\Pubco`, "Big Editor Pro 2"},
-		{"P4", L + `\bigeditor\Cache`, "Big Editor Pro 2"},
-		{"P5", L + `\Acme\Foobar`, "Foobar"},
-		{"P6", L + `\Big Editor Pro 2 Beta Files`, "Big Editor Pro 2"},
-		{"P7a", L + `\my app name`, "My_App-Name.x64 Software"},
-		{"P7b", L + `\Prögramm_Ünï-日本`, "Prögramm Ünï 日本"},
-		{"P8", L + `\Pubco Software`, "Big Editor Pro 2"},
-		{"P9", R + `\Code\User`, "Visual Studio Code"},
-		{"P10", L + `\Foobar`, "Foobar"},
-		{"P11", L + `\Acme`, "Foobar Studio"},
-		{"P7c", R + `\müller`, "Prögramm Ünï 日本"},
-		{"N1", L + `\Nothing Matches Here`, ""},
-		{"N2", `C:\U\Documents\Code`, ""},
-		{"N3a", L, ""},
-		{"N3b", R + `\`, ""},
-		{"N4a", L + `\Microsoft\Vault`, ""},
-		{"N4b", L + `\Packages\x`, ""},
-		{"N4c", L + `\Temp`, ""},
-		{"N4d", L + `\Cache`, ""},
-		{"N5", ``, ""},
-		{"N6", L + `\Code2x`, ""},
-		{"N6b", L + `\Cod`, ""},
-		{"N7", L + `\Inc Software`, ""},
-		{"N7b", L + `\x64`, ""},
-	}
-	for _, c := range cases {
-		t.Run(c.id, func(t *testing.T) {
-			got, ok := ix.ownerOf(c.path, roots)
-			if got != c.want || ok != (c.want != "") {
-				t.Errorf("ownerOf(%q) = %q,%v want %q", c.path, got, ok, c.want)
-			}
-		})
-	}
-	t.Run("N9", func(t *testing.T) {
-		if got, ok := newOwnerIndex(nil).ownerOf(L+`\Anything`, roots); ok || got != "" {
-			t.Error("empty index must not match")
-		}
-	})
-}
-
 // CV-QA-7: was TestOwnerPackageFunc.
 func TestApps_OwnerPackageFunc(t *testing.T) { // P12
 	root := t.TempDir()

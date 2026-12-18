@@ -67,8 +67,3 @@ func pathOwners() map[string]string {
 	}
 	return out
 }
-
-// addPathOwners lets %PATH% tool names own a folder by exact name only (never by substring).
-func (ix *ownerIndex) addPathOwners(m map[string]string) {
-	ix.pathToks = m
-}

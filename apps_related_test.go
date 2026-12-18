@@ -50,8 +50,8 @@ func TestApps_AttachRelated(t *testing.T) {
 	if len(list[0].Related) != 2 || len(list[1].Related) != 0 {
 		t.Fatalf("related: %+v", list)
 	}
-	if list[0].warnings() != "service" || list[1].warnings() != "" {
-		t.Errorf("warnings: %q %q", list[0].warnings(), list[1].warnings())
+	if list[0].Warnings() != "service" || list[1].Warnings() != "" {
+		t.Errorf("warnings: %q %q", list[0].Warnings(), list[1].Warnings())
 	}
 	if got := cmdPath(`"C:\Apps\X\svc.exe" -run`); got != `C:\Apps\X\svc.exe` {
 		t.Errorf("image path: %q", got)

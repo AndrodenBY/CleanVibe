@@ -26,23 +26,7 @@ func FuzzRules_LoadMerge(f *testing.F) {
 			t.Fatalf("merge lost rules: %d < %d", len(m), n)
 		}
 		for _, r := range m {
-			_ = r.units()
-		}
-	})
-}
-
-// CV-QA-7: was FuzzExpand.
-func FuzzRules_Expand(f *testing.F) {
-	for _, s := range []string{"", "%", "%%", "%TEMP%", `%TEMP%\x`, "%NOPE%", "a%b", "%TEMP%%TEMP%", "%\x00%"} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, s string) {
-		out, ok := clExpand(s)
-		if !ok && out != "" {
-			t.Fatalf("not ok but output %q", out)
-		}
-		if !strings.Contains(s, "%") && (!ok || out != s) {
-			t.Fatalf("no variable: %q -> %q,%v", s, out, ok)
+			_ = clUnits(r)
 		}
 	})
 }
