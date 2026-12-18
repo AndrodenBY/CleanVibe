@@ -71,8 +71,8 @@ function Invoke-SelfTest {
 @echo off
 echo go %* >>"%~dp0calls.log"
 if exist "%~dp0repo\.par\gate.lock" echo lock-seen >>"%~dp0calls.log"
-echo %* | findstr /c:"-run" >nul && (if exist "%~dp0retry-fail.flag" (echo --- FAIL: TestFlaky ^(0.00s^)& exit /b 1) else exit /b 0)
-if exist "%~dp0fail-names.flag" (echo --- FAIL: TestFlaky ^(0.00s^)& exit /b 1)
+echo %* | findstr /c:"-run" >nul && (if exist "%~dp0retry-fail.flag" (echo --- FAIL: TestFlaky ^(0.00s^)& exit /b 1) else (echo ok  example/pkg 0.01s& exit /b 0))
+if exist "%~dp0fail-names.flag" (echo %* | findstr /b /c:"test " >nul && (echo --- FAIL: TestFlaky ^(0.00s^)& exit /b 1))
 if exist "%~dp0fail-short.flag" (echo %* | findstr /c:"-short" >nul && exit /b 1)
 if exist "%~dp0fail-vet.flag" (echo %* | findstr /c:"vet" >nul && exit /b 1)
 exit /b 0
@@ -200,6 +200,9 @@ exit 0
         Remove-Item $log -ErrorAction SilentlyContinue
         $r = Run-Par $self @('-Final')
         Check 'AC4 test failing once: gate passes, report says flaky with the name' ($r.Code -eq 0 -and $r.Out -match 'FLAKY: TestFlaky' -and (@(Calls) -match 'go test -count=1 -run .*TestFlaky'))
+        Check 'flaky retry output is shown, -Final passes' ($r.Out -match 'ok  example/pkg' -and $r.Out -match 'FINAL PASSED' -and $r.Out -notmatch 'FINAL FAILED')
+        $r = Run-Par $self @('CV-T-5')
+        Check 'flaky -short test on merge: exit 0, merge commit made' ($r.Code -eq 0 -and $r.Out -match 'FLAKY: TestFlaky' -and (Test-Path (Join-Path $repo 'd.go')) -and @((G log -1 --format=%P) -split ' ' | Where-Object { $_ }).Count -eq 2)
         Flag 'fail-names' $false
         New-Item -ItemType Directory -Path (Split-Path $lock) -Force | Out-Null
         Set-Content $lock "$PID`n2000-01-01T00:00:00"
@@ -257,7 +260,8 @@ function Invoke-Gate([string[]]$GoArgs) {
             $names = @($lines | ForEach-Object { if ($_ -match '^\s*--- FAIL: ([^\s/]+)') { $Matches[1] } } | Select-Object -Unique)
             if (-not $names.Count) { return $code }
             Write-Host "== retrying once: $($names -join ', ')"
-            & $GoCommand test -count=1 -run ('^(' + ($names -join '|') + ')$') ./...
+            # Everything not sent to Write-Host becomes part of the return value (wave 2: FLAKY then FINAL FAILED).
+            & $GoCommand test -count=1 -run ('^(' + ($names -join '|') + ')$') ./... 2>&1 | ForEach-Object { Write-Host "$_" }
             if ($LASTEXITCODE) { Write-Host "FAILED TESTS: $($names -join ', ')"; return $LASTEXITCODE }
             Write-Host "FLAKY: $($names -join ', ') failed once and passed on retry."
             return 0
