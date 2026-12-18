@@ -11,26 +11,35 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	orph "cleanvibe/internal/orphan"
 )
 
-// orphanRec is one scored reason. A folder's score is the sum of its records.
-type orphanRec struct {
-	Pts int
-	Why string
+// CV-GO-7: scoring lives in internal/orphan. These names keep the main call sites unchanged.
+type (
+	orphanRec   = orph.Rec
+	folderFacts = orph.Facts
+)
+
+// scoreCtx adds the disk walks of main (candidates, findOrphans) to the pure scoring context.
+type scoreCtx struct{ *orph.Ctx }
+
+func newScoreCtx(list []appInfo, gone []snapEntry, now time.Time) *scoreCtx {
+	return &scoreCtx{orph.NewCtx(list, gone, now)}
 }
 
-// folderFacts are the cheap facts read from one folder.
-type folderFacts struct {
-	Size      int64
-	Newest    time.Time
-	HasExe    bool // .exe or .dll inside
-	HasData   bool // .db / .sqlite inside
-	OnlyCache bool // every top-level entry is cache, log or temp like
-	HasConfig bool // settings file (.json .ini .cfg .conf .xml .yaml .yml .toml) inside
-	HasSaves  bool // a folder named save, saves, profile or documents inside
-	Truncated bool // the walk hit walkCap, so the facts are incomplete
-	HasMarker bool // a save-game or vault marker within markerDepth (CV-ORPH-8)
-}
+const (
+	lvBad    = orph.LvBad
+	lvWeak   = orph.LvWeak
+	lvGood   = orph.LvGood
+	lvStrong = orph.LvStrong
+)
+
+var (
+	levelNames = orph.LevelNames
+	levelOf    = orph.LevelOf
+	sumRecs    = orph.SumRecs
+)
 
 const markerDepth = 3
 
@@ -78,7 +87,7 @@ const (
 	clsCache    = "cache"
 	clsConfig   = "config"
 	clsUserdata = "userdata"
-	whyGone     = "belonged to "
+	whyGone     = orph.WhyGone
 )
 
 var saveNames = map[string]bool{"save": true, "saves": true, "profile": true, "documents": true}
@@ -111,109 +120,6 @@ func evidenceOf(recs []orphanRec) string {
 		}
 	}
 	return evUnmatched
-}
-
-const (
-	lvBad = iota
-	lvWeak
-	lvGood
-	lvStrong
-)
-
-var levelNames = []string{"bad", "weak", "good", "strong"}
-
-func levelOf(sum int) int {
-	switch {
-	case sum < 0:
-		return lvBad
-	case sum <= 1:
-		return lvWeak
-	case sum <= 4:
-		return lvGood
-	}
-	return lvStrong
-}
-
-func sumRecs(r []orphanRec) (n int) {
-	for _, x := range r {
-		n += x.Pts
-	}
-	return
-}
-
-var genericNames = map[string]bool{"data": true, "config": true, "settings": true, "users": true, "install": true}
-
-// scoreCtx holds what is known once for all folders.
-type scoreCtx struct {
-	ix     *ownerIndex
-	apps   []appInfo   // installed apps (folders, for the "still used" test)
-	gone   []snapEntry // apps in a snapshot that are no longer installed
-	now    time.Time
-	vendor map[string]bool // normalised publisher names
-	appTok map[string]bool // normalised app names and exe names
-}
-
-func newScoreCtx(list []appInfo, gone []snapEntry, now time.Time) *scoreCtx {
-	c := &scoreCtx{ix: newOwnerIndex(list), apps: list, gone: gone, now: now, vendor: map[string]bool{}, appTok: map[string]bool{}}
-	for _, a := range list {
-		c.appTok[normName(a.Name)] = true
-		for _, e := range a.Exes {
-			c.appTok[normName(strings.TrimSuffix(e, filepath.Ext(e)))] = true
-		}
-		if t := normName(a.Publisher); len(t) >= 3 {
-			c.vendor[t] = true
-		}
-	}
-	return c
-}
-
-// scoreFolder returns the records for a folder, or drop=true when it must never be listed.
-func (c *scoreCtx) scoreFolder(path string, roaming bool, f folderFacts) (recs []orphanRec, drop bool) {
-	name := filepath.Base(path)
-	tok := normName(name)
-	if tok == "" || notOwned[tok] {
-		return nil, true // deny list: system folders
-	}
-	app, exact, owned := c.ix.match(name)
-	if owned && exact {
-		return nil, true // an installed app owns it: not an orphan
-	}
-	if owned {
-		recs = append(recs, orphanRec{-5, "similar to installed app " + app})
-	} else {
-		recs = append(recs, orphanRec{1, "no installed app matches"})
-	}
-	for _, a := range c.apps {
-		if underOrEq(a.Dir, path) {
-			recs = append(recs, orphanRec{-7, "still used by " + a.Name})
-			break
-		}
-	}
-	for _, g := range c.gone {
-		if gt := normName(g.Name); gt != "" && len(gt) >= 3 && gt == tok {
-			recs = append(recs, orphanRec{4, whyGone + g.Name + " (uninstalled)"})
-			break
-		}
-	}
-	if !f.Newest.IsZero() && c.now.Sub(f.Newest) > 90*24*time.Hour {
-		recs = append(recs, orphanRec{2, "untouched 90 days"})
-	}
-	if f.OnlyCache {
-		recs = append(recs, orphanRec{2, "only cache, log or temp folders"})
-	}
-	if f.HasExe {
-		recs = append(recs, orphanRec{-3, "contains exe or dll"})
-	}
-	if f.HasData && f.Size > 50<<20 {
-		recs = append(recs, orphanRec{-3, "may hold user data (database, over 50 MB)"})
-	}
-	if roaming {
-		recs = append(recs, orphanRec{-1, "Roaming (settings live here)"})
-	}
-	if genericNames[tok] {
-		recs = append(recs, orphanRec{-3, "generic name"})
-	}
-	return recs, false
 }
 
 var walkCap = 20000 // var so a test can lower it
@@ -295,7 +201,7 @@ func (c *scoreCtx) candidates(root string) (out []string) {
 		if t := normName(e.Name()); t == "" || notOwned[t] {
 			continue
 		}
-		if c.vendor[normName(e.Name())] && !c.appTok[normName(e.Name())] {
+		if c.Vendor[normName(e.Name())] && !c.AppTok[normName(e.Name())] {
 			sub, _ := os.ReadDir(p) // ignored: unreadable folder counts as empty, scoring only
 			for _, s := range sub {
 				if s.IsDir() {
@@ -345,11 +251,11 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 			cands = lowCandidates(r.path)
 		}
 		for _, p := range cands {
-			if _, deny := c.scoreFolder(p, r.roam, folderFacts{}); deny {
+			if _, deny := c.ScoreFolder(p, r.roam, folderFacts{}); deny {
 				continue // cheap check first: skip the walk
 			}
 			f := gatherFacts(p)
-			recs, drop := c.scoreFolder(p, r.roam, f)
+			recs, drop := c.ScoreFolder(p, r.roam, f)
 			if drop {
 				continue
 			}
@@ -452,9 +358,9 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 		extra[i].Exes = exeNames(extra[i].Dir)
 	}
 	c := newScoreCtx(append(list[:len(list):len(list)], extra...), gone, time.Now())
-	c.ix.addPathOwners(pathOwners())
+	c.Ix.AddPathOwners(pathOwners())
 	if home {
-		printHomeAudit(w, homeAudit(c.ix, c.apps, os.Getenv("USERPROFILE")))
+		printHomeAudit(w, homeAudit(c.Ix, c.Apps, os.Getenv("USERPROFILE")))
 		return nil
 	}
 	res := c.findOrphans(local, roaming, min)

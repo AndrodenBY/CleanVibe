@@ -57,7 +57,7 @@ func TestApps_OffDriveAppOwnsAppData(t *testing.T) {
 	})
 	t.Run("owner_index_sees_it", func(t *testing.T) {
 		list := append(installedAppsFn(), offDriveApps(defaultScope())...)
-		if _, ok := newOwnerIndex(list).ownerOf(filepath.Join(local, "Obsidian"), []string{local}); !ok {
+		if _, ok := newOwnerIndex(list).OwnerOf(filepath.Join(local, "Obsidian"), []string{local}); !ok {
 			t.Error("owner index has no owner")
 		}
 	})

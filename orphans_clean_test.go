@@ -170,7 +170,7 @@ func TestOrphans_Classify(t *testing.T) { // CV-ORPH-5 AC-T, AC1, AC2, AC4
 			t.Errorf("%s: got %s want %s", tc.name, got, tc.want)
 		}
 	}
-	if evidenceOf([]orphanRec{{4, whyGone + "X (uninstalled)"}}) != evMatched || evidenceOf([]orphanRec{{1, "no installed app matches"}}) != evUnmatched {
+	if evidenceOf([]orphanRec{{Pts: 4, Why: whyGone + "X (uninstalled)"}}) != evMatched || evidenceOf([]orphanRec{{Pts: 1, Why: "no installed app matches"}}) != evUnmatched {
 		t.Error("evidence")
 	}
 }

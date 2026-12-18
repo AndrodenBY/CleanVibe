@@ -33,7 +33,7 @@ var clOwnerExesFn = func(path string) []string {
 	if !ok {
 		return nil
 	}
-	return sharedOwnerIndex().exes[app]
+	return sharedOwnerIndex().Exes[app]
 }
 
 // clOwnerExes is clOwnerExesFn with a guard: a panic in the lookup gives no names.

@@ -83,8 +83,8 @@ func TestApps_AttachCases(t *testing.T) {
 		if len(l[0].Related) != 3 || l[0].Related[0].Kind != "service" || l[0].Related[2].Kind != "app-path" {
 			t.Errorf("X: %+v", l[0].Related)
 		}
-		if len(l[2].Related) != 1 || l[2].warnings() != "" || l[0].warnings() != "service" {
-			t.Errorf("warnings or unicode: %+v %q %q", l[2].Related, l[2].warnings(), l[0].warnings())
+		if len(l[2].Related) != 1 || l[2].Warnings() != "" || l[0].Warnings() != "service" {
+			t.Errorf("warnings or unicode: %+v %q %q", l[2].Related, l[2].Warnings(), l[0].Warnings())
 		}
 	})
 	t.Run("N6_N7_N10", func(t *testing.T) {
@@ -99,7 +99,7 @@ func TestApps_AttachCases(t *testing.T) {
 		attachRelated(l, nil)
 	})
 	t.Run("N9", func(t *testing.T) {
-		if (appInfo{Related: []related{{"shortcut", "a"}, {"app-path", "b"}}}).warnings() != "" {
+		if (appInfo{Related: []related{{Kind: "shortcut", Value: "a"}, {Kind: "app-path", Value: "b"}}}).Warnings() != "" {
 			t.Error("only services warn")
 		}
 	})

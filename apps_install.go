@@ -13,17 +13,12 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	orph "cleanvibe/internal/orphan"
 )
 
 // appInfo is one app shown by `apps`. Source: registry | uninstaller | icon | msi | folder | steam.
-type appInfo struct {
-	Name, Publisher, Dir, Source string
-	InstallDate                  string // raw registry InstallDate (YYYYMMDD), may be empty or malformed
-	Size                         int64
-	MSI                          bool     // uninstall key has WindowsInstaller=1 (CV-APPS-15)
-	Exes                         []string // exe base names, filled lazily for the owner map
-	Related                      []related
-}
+type appInfo = orph.AppInfo
 
 // rawEntry is one uninstall key, read only.
 type rawEntry struct {

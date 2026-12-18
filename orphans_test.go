@@ -13,60 +13,7 @@ import (
 	"time"
 )
 
-func recText(r []orphanRec) string {
-	var s []string
-	for _, x := range r {
-		s = append(s, x.Why)
-	}
-	return strings.Join(s, "|")
-}
-
-// CV-QA-7: was TestScoreFolder.
-func TestOrphans_ScoreFolder(t *testing.T) {
-	now := time.Now()
-	old := now.Add(-200 * 24 * time.Hour)
-	c := newScoreCtx([]appInfo{
-		{Name: "Live App", Publisher: "Acme Inc", Dir: `C:\Program Files\Live App`, Exes: []string{"live.exe"}},
-		{Name: "Hosted Thing", Dir: `C:\Users\U\AppData\Local\Vendorz\Hosted`},
-	}, []snapEntry{{Name: "OldApp"}}, now)
-
-	// AC1: no owner, old files only.
-	recs, drop := c.scoreFolder(`C:\U\Local\Zombie`, false, folderFacts{Newest: old})
-	if drop || sumRecs(recs) != 3 || levelOf(3) != lvGood || !strings.Contains(recText(recs), "untouched 90 days") {
-		t.Errorf("AC1: %v drop=%v sum=%d", recs, drop, sumRecs(recs))
-	}
-	// AC2: holds another app's install folder.
-	recs, _ = c.scoreFolder(`C:\Users\U\AppData\Local\Vendorz`, false, folderFacts{Newest: old})
-	if levelOf(sumRecs(recs)) != lvBad || !strings.Contains(recText(recs), "still used by Hosted Thing") {
-		t.Errorf("AC2: %v", recs)
-	}
-	// AC3: deny list and installed owner.
-	for _, p := range []string{`C:\U\Local\Microsoft`, `C:\U\Local\Packages`, `C:\U\Local\Live App`, `C:\U\Local\live`} {
-		if _, drop := c.scoreFolder(p, false, folderFacts{}); !drop {
-			t.Errorf("%s must be dropped", p)
-		}
-	}
-	// Penalties.
-	recs, _ = c.scoreFolder(`C:\U\Roaming\Zombie`, true, folderFacts{Newest: now, HasExe: true})
-	if got := sumRecs(recs); got != 1-3-1 {
-		t.Errorf("penalties sum %d: %v", got, recs)
-	}
-	recs, _ = c.scoreFolder(`C:\U\Local\Config`, false, folderFacts{Size: 60 << 20, HasData: true, Newest: now})
-	if got := sumRecs(recs); got != 1-3-3 {
-		t.Errorf("generic+data sum %d: %v", got, recs)
-	}
-	// ORPH-2 AC1/AC2: snapshot match adds +4, a still installed app does not.
-	recs, _ = c.scoreFolder(`C:\U\Local\OldApp`, false, folderFacts{Newest: now})
-	if sumRecs(recs) != 5 || !strings.Contains(recText(recs), "belonged to OldApp (uninstalled)") {
-		t.Errorf("snapshot: %v", recs)
-	}
-	recs, _ = c.scoreFolder(`C:\U\Local\Zombie`, false, folderFacts{Newest: now})
-	if strings.Contains(recText(recs), "belonged") {
-		t.Errorf("no snapshot match expected: %v", recs)
-	}
-}
-
-// CV-QA-7: was TestFindOrphans.
+// CV-QA-7: was TestFindOrphans. CV-GO-7: the scoring tests moved to internal/orphan.
 func TestOrphans_FindOrphans(t *testing.T) {
 	root := t.TempDir()
 	local, roaming := filepath.Join(root, "Local"), filepath.Join(root, "Roaming")
@@ -127,77 +74,6 @@ func TestOrphans_ParseOrphanArgs(t *testing.T) {
 			t.Errorf("%v should fail", bad)
 		}
 	}
-}
-
-// ---- full-coverage cases (CV-ORPH-T1, CV-ORPH-T2) ----
-
-func recWhy(r []orphanRec, sub string) bool { return strings.Contains(recText(r), sub) }
-
-// CV-QA-7: was TestScoreRules.
-func TestOrphans_ScoreRules(t *testing.T) {
-	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
-	c := newScoreCtx([]appInfo{
-		{Name: "Big Editor Pro", Publisher: "Pubco", Dir: `C:\PF\Big Editor Pro`, Exes: []string{"bigeditor.exe"}},
-		{Name: "Hosted", Dir: `C:\U\Local\Vendorz\Hosted`},
-		{Name: "Foo", Dir: `C:\U\Local\FooHome`},
-	}, nil, now)
-	score := func(p string, roam bool, f folderFacts) ([]orphanRec, bool) { return c.scoreFolder(p, roam, f) }
-	p := `C:\U\Local\Zombie`
-	if r, d := score(p, false, folderFacts{}); d || !recWhy(r, "+1") && !recWhy(r, "no installed app matches") { // P1
-		t.Errorf("P1 %v", r)
-	}
-	cases := []struct {
-		id    string
-		path  string
-		roam  bool
-		f     folderFacts
-		sum   int
-		reasn string
-	}{
-		{"P2_91d", p, false, folderFacts{Newest: now.Add(-91 * 24 * time.Hour)}, 3, "untouched 90 days"},
-		{"P3_90d", p, false, folderFacts{Newest: now.Add(-90 * 24 * time.Hour)}, 1, ""},
-		{"P3_0time", p, false, folderFacts{}, 1, ""},
-		{"P4", p, false, folderFacts{Newest: now, OnlyCache: true}, 3, "only cache"},
-		{"P5", p, false, folderFacts{Newest: now, HasExe: true}, -2, "contains exe or dll"},
-		{"P6_over", p, false, folderFacts{Newest: now, HasData: true, Size: 50<<20 + 1}, -2, "user data"},
-		{"P6_exact", p, false, folderFacts{Newest: now, HasData: true, Size: 50 << 20}, 1, ""},
-		{"P6_nodata", p, false, folderFacts{Newest: now, Size: 500 << 20}, 1, ""},
-		{"P7", p, true, folderFacts{Newest: now}, 0, "Roaming"},
-		{"P8a", `C:\U\Local\Data`, false, folderFacts{Newest: now}, -2, "generic name"},
-		{"P8b", `C:\U\Local\Config`, false, folderFacts{Newest: now}, -2, "generic name"},
-		{"P8c", `C:\U\Local\Users`, false, folderFacts{Newest: now}, -2, "generic name"},
-		{"P9", `C:\U\Local\Big Editor Pro Backup`, false, folderFacts{Newest: now}, -5, "similar to installed app Big Editor Pro"},
-		{"P10", `C:\U\Local\FooHome`, false, folderFacts{Newest: now}, -6, "still used by Foo"},
-		{"P11", `C:\U\Local\Vendorz`, false, folderFacts{Newest: now}, -6, "still used by Hosted"},
-		{"P16", `C:\U\Local\Prögramm Ünï 日本`, false, folderFacts{Newest: now.Add(-200 * 24 * time.Hour)}, 3, "untouched"},
-		{"all_bad", p, true, folderFacts{Newest: now, HasExe: true, HasData: true, Size: 99 << 20}, -6, ""},
-	}
-	for _, k := range cases {
-		t.Run(k.id, func(t *testing.T) {
-			r, drop := score(k.path, k.roam, k.f)
-			if drop || sumRecs(r) != k.sum || (k.reasn != "" && !recWhy(r, k.reasn)) {
-				t.Errorf("sum %d drop=%v recs=%v want %d %q", sumRecs(r), drop, r, k.sum, k.reasn)
-			}
-			if k.id == "P9" && recWhy(r, "no installed app matches") {
-				t.Error("similar match must not get +1")
-			}
-		})
-	}
-	t.Run("P12_levels", func(t *testing.T) {
-		for sum, want := range map[int]int{-9: lvBad, -1: lvBad, 0: lvWeak, 1: lvWeak, 2: lvGood, 4: lvGood, 5: lvStrong, 99: lvStrong} {
-			if levelOf(sum) != want {
-				t.Errorf("levelOf(%d) = %d want %d", sum, levelOf(sum), want)
-			}
-		}
-	})
-	t.Run("N1_N2_dropped", func(t *testing.T) {
-		for _, n := range []string{"Microsoft", "Packages", "Temp", "Windows", "WindowsApps", "Programs", "cache", "Inc Software",
-			"Big Editor Pro", "BIG EDITOR PRO", "bigeditor", "Pubco"} {
-			if _, drop := score(`C:\U\Local\`+n, false, folderFacts{}); !drop {
-				t.Errorf("%s must be dropped", n)
-			}
-		}
-	})
 }
 
 // tree records path, size and file mod times of everything under root.
@@ -345,7 +221,7 @@ func TestOrphans_VendorFolders(t *testing.T) { // P14, N1 (children of denied fo
 		t.Errorf("candidates: %v", got)
 	}
 	// Hosted is owned by an app: dropped when scored.
-	if _, drop := c.scoreFolder(filepath.Join(local, "Pubco", "Hosted"), false, folderFacts{}); !drop {
+	if _, drop := c.ScoreFolder(filepath.Join(local, "Pubco", "Hosted"), false, folderFacts{}); !drop {
 		t.Error("owned product folder must be dropped")
 	}
 }
@@ -400,44 +276,6 @@ func TestOrphans_GatherFactsCases(t *testing.T) { // P17, N7, N8
 		}
 		if g := gatherFacts(w); g.Size > 10 || g.Size == 0 {
 			t.Errorf("cap not applied: %+v", g)
-		}
-	})
-}
-
-// CV-QA-7: was TestOrphanSnapshot.
-func TestOrphans_OrphanSnapshot(t *testing.T) {
-	now := time.Now()
-	gone := []snapEntry{{Name: "OldApp"}, {Name: "Ünï Tool 日本"}, {Name: "ab"}, {Name: "Still Here"}}
-	c := newScoreCtx([]appInfo{{Name: "Still Here", Dir: `C:\PF\Still Here`}}, gone[:3], now)
-	for id, tc := range map[string]struct {
-		name string
-		want bool
-	}{
-		"P1": {"OldApp", true}, "P2a": {"old_app", true}, "P2b": {"OLD APP", true}, "P5": {"Ünï Tool 日本", true},
-		"N2": {"ab", false}, "N3": {"Different", false},
-	} {
-		t.Run(id, func(t *testing.T) {
-			r, drop := c.scoreFolder(`C:\U\Local\`+tc.name, false, folderFacts{Newest: now})
-			if drop {
-				t.Fatal("dropped")
-			}
-			if recWhy(r, "belonged to") != tc.want {
-				t.Errorf("%v", r)
-			}
-			if tc.want && sumRecs(r) != 5 {
-				t.Errorf("sum %d", sumRecs(r))
-			}
-		})
-	}
-	t.Run("N1_still_installed", func(t *testing.T) { // owner exists: dropped, so no bonus either
-		if _, drop := c.scoreFolder(`C:\U\Local\Still Here`, false, folderFacts{}); !drop {
-			t.Error("installed app folder must be dropped")
-		}
-	})
-	t.Run("N7_without_snapshot", func(t *testing.T) {
-		c2 := newScoreCtx(nil, nil, now)
-		if r, _ := c2.scoreFolder(`C:\U\Local\OldApp`, false, folderFacts{Newest: now}); recWhy(r, "belonged") {
-			t.Error("no snapshot, no bonus")
 		}
 	})
 }

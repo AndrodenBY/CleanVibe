@@ -51,7 +51,7 @@ func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
 	var all []string
 	for _, r := range rules {
 		if r.Chromium { // one item per verified app, so the running check is per app
-			for _, a := range r.clChromiumApps() {
+			for _, a := range clChromiumApps(r) {
 				var ps []string
 				for _, p := range a.Paths {
 					if !clUnder(p, all) { // a per-app rule listed earlier wins
@@ -75,7 +75,7 @@ func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
 			continue
 		}
 		it := &clItem{ID: r.ID, Name: r.Name, Kind: "unsafe", Admin: r.Admin, Exes: r.Exes, mode: r.Kind,
-			minAge: time.Duration(r.MinAgeHours * float64(time.Hour)), Paths: r.units()}
+			minAge: time.Duration(r.MinAgeHours * float64(time.Hour)), Paths: clUnits(r)}
 		if r.Safe {
 			it.Kind = "safe"
 		}

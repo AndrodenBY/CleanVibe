@@ -12,10 +12,12 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
+
+	orph "cleanvibe/internal/orphan"
 )
 
 // related is one thing outside the app folder that points into it.
-type related struct{ Kind, Value string } // Kind: app-path | shortcut | service
+type related = orph.Related // Kind: app-path | shortcut | service
 
 // relRec is a pointer found on the system: Kind, a label, and the path it points to.
 type relRec struct{ Kind, Label, Target string }
@@ -74,21 +76,11 @@ func attachRelated(list []appInfo, recs []relRec) {
 		}
 		for i := range list {
 			if underOrEq(r.Target, list[i].Dir) {
-				list[i].Related = append(list[i].Related, related{r.Kind, r.Label + " -> " + r.Target})
+				list[i].Related = append(list[i].Related, related{Kind: r.Kind, Value: r.Label + " -> " + r.Target})
 				break
 			}
 		}
 	}
-}
-
-// warnings returns short warning words for the table column.
-func (a appInfo) warnings() string {
-	for _, r := range a.Related {
-		if r.Kind == "service" {
-			return "service"
-		}
-	}
-	return ""
 }
 
 // collectRelated reads App Paths keys, Start Menu shortcuts and services. Read only.
