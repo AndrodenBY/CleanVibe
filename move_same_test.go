@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -71,7 +72,11 @@ func TestMove_T5_P4_SpecialNamesNestedEmpty(t *testing.T) {
 	for _, d := range []string{src, ref} {
 		mkApp(t, d)
 		os.MkdirAll(filepath.Join(d, "ф", "b&c", "100%"), 0o755)
-		os.WriteFile(filepath.Join(d, "ф", "b&c", "f ü.txt"), []byte("x"), 0o644)
+		f := filepath.Join(d, "ф", "b&c", "f ü.txt")
+		os.WriteFile(f, []byte("x"), 0o644)
+		// fixed time like mkApp: two wall-clock writes can fall in different seconds
+		ts := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+		os.Chtimes(f, ts, ts)
 	}
 	if err := move(src, dst); err != nil {
 		t.Fatal(err)
