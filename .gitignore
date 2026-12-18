@@ -28,3 +28,6 @@ dist/
 
 # Benchmark runs (scripts/bench.ps1)
 reports/bench-*/
+
+# Real profile shape fixture (CV-SCAN-4): reflects one machine, capture locally
+testdata/scan_shape.json.gz

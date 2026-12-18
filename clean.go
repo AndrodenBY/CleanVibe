@@ -149,11 +149,14 @@ func (it *clItem) run(dry, recycle bool, keep []string) clStats {
 
 func (it *clItem) measure(keep []string) { it.clStats = it.run(true, false, keep) }
 
+// clDetectNames are the folder names clDetectItems matches, lower case.
+// ponytail: name-based heuristic, depth <= 6; add per-app rules if it over/under-matches
+var clDetectNames = map[string]bool{"cache": true, "code cache": true, "gpucache": true, "dawncache": true,
+	"shadercache": true, "crashpad": true, "crashdumps": true, "logs": true, "temp": true, "tmp": true}
+
 // detectItems finds Cache/Logs/Temp-like folders by name. Links are never entered.
 func clDetectItems(known []string, keep []string) []*clItem {
-	// ponytail: name-based heuristic, depth <= 6; add per-app rules if it over/under-matches
-	names := map[string]bool{"cache": true, "code cache": true, "gpucache": true, "dawncache": true,
-		"shadercache": true, "crashpad": true, "crashdumps": true, "logs": true, "temp": true, "tmp": true}
+	names := clDetectNames
 	// walk lists the matching folders under top (top included), in WalkDir order.
 	walk := func(top string, base int) (hits []string) {
 		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
