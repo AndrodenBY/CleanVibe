@@ -45,6 +45,29 @@ cleanvibe corral --undo [<id>]                                           moves t
 
 **Undo.** Refuses, before moving anything, if an old path exists again or an item is missing. Never overwrites. Removes the target folder only if it is empty and cleanvibe created it.
 
-**MSI-managed apps** are moved too. Afterwards a warning says that the MSI paths still point to the old place in the root. Registry and shortcuts are not changed (CV-CORRAL-3).
+**MSI-managed apps** are moved too. Afterwards a warning says that the MSI paths still point to the old place in the root. Registry and shortcuts are not changed. `corral --heal` changes them (CV-CORRAL-3).
 
 Limits: a folder name check is by name only; items on a different volume than the root cannot occur (the target is inside the root).
+
+# corral --heal (CV-CORRAL-3)
+
+```
+cleanvibe corral --heal [<id>]    repoints shortcuts and uninstall entries of the latest (or given) finished corral
+```
+
+Opt-in, and a separate step after `corral --yes`. Heal reads the moved items from the corral record in `corrals.json` only (D11). It never runs a new scan.
+
+**What changes.**
+
+- `.lnk` files in the Desktop and Start Menu folders (user and all users) whose target is a moved item. The target gets the new path. A working folder or icon inside the same item moves with it. Heal skips a shortcut whose new target does not exist.
+- `InstallLocation`, `UninstallString` and `DisplayIcon` of every uninstall entry (HKLM, WOW6432Node, HKCU) that holds a path of a moved item. Only the path changes. Quotes, arguments (`/SILENT`) and a `,iconIndex` suffix stay. The value type (`REG_SZ` or `REG_EXPAND_SZ`) stays.
+
+**Journal.** Before the first change, heal adds every planned change to the `heal` list of the record: the `.lnk` file (old target, plus the whole old file as base64) or the registry key, value name, type and old value. A change that fails is removed from the list again.
+
+**Failure.** A value that cannot be written (for example an HKLM entry without admin rights) prints a warning. The other values are still changed.
+
+**Undo.** `corral --undo` puts the healed values back first, last change first, then moves the items. A shortcut gets its old file back byte for byte. A value that someone changed after heal is left alone with a warning.
+
+**Not fixed.** Heal prints App Paths keys and services that point into a moved item. It does not change them. File associations and scheduled tasks are not checked.
+
+Limits: a shortcut runs through Windows Script Host (`powershell.exe`, one process per shortcut). A registry path match needs the path at the start of the value, after a quote or after a space. Paths written with `/` or `%VAR%` are not matched.
