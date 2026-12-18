@@ -9,7 +9,7 @@
 | **Labels** | architecture, tests, portability |
 | **Status** | To Do |
 | **Source** | `docs/audit-plan.md` (external audit, verdict table) |
-| **Depends on** | CV-QA-6 |
+| **Depends on** | none |
 | **Files** | new `internal/vdf`, `internal/snapshot`, `internal/rules`, `internal/orphan`, matching test files, one Linux CI job |
 
 ## Problem
@@ -21,6 +21,8 @@
 ## Summary
 
 Follow `tickets/CV-GO-5.md` steps 1-3: `vdf` and `snapshot` first, then `rules` with an injected `getenv` (`rules.json` stays embedded in main and is passed in), then orphan scoring (`scoreFolder`, `folderFacts`, `appInfo`). Move tests first, keep every case. One commit per package. Add `go test ./internal/...` on `ubuntu-latest` to `ci.yml`.
+
+The dependency on CV-QA-6 is removed: CV-QA-6 is "Won't do" (CV-GO-6 measured no gain), and this ticket injects `getenv` itself.
 
 ## Acceptance criteria
 
