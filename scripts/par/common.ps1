@@ -13,7 +13,8 @@
 #     Returns a hashtable: Path, Key (e.g. CV-PAR-1), Status ('To Do', 'In Progress', ...),
 #     Component, DependsOn (string[] of ticket keys, empty for 'none'), Files (string[] of
 #     paths with '/' separators, empty when the field is empty or missing), Wave ([int] or $null).
-#     Files: backtick-quoted tokens that look like a path (contain '.' or '/'); with no
+#     Files: backtick-quoted tokens that look like a path (contain '.' or '/', or are an
+#     all-caps root file name such as LICENSE); with no
 #     backticks, the comma or line separated tokens. Never throws on a bad ticket: the
 #     missing fields are $null or empty and the caller reports "not plannable".
 #
@@ -78,7 +79,7 @@ function Read-Ticket {
     $f = Get-TicketField $text 'Files'
     if ($f) {
         $ticks = @([regex]::Matches($f, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value })
-        if ($ticks.Count) { $cand = $ticks | Where-Object { $_ -match '[./\\]' } }
+        if ($ticks.Count) { $cand = $ticks | Where-Object { $_ -cmatch '[./\\]|^[A-Z][A-Z0-9_-]*$' } }
         else { $cand = $f -split '[,;\r\n]' }
         $files = @($cand | ForEach-Object { ($_.Trim() -replace '\\', '/') } | Where-Object { $_ -and $_ -notmatch '^(none|n/a|-)$' })
     }
