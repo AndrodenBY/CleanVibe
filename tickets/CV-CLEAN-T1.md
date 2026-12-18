@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | clean |
 | **Labels** | tests |
-| **Status** | In Review |
+| **Status** | Done |
 | **Source** | Task from the project lead: full unit-test coverage of CV-CLEAN-1 |
 | **Depends on** | CV-CLEAN-1 |
 | **Files** | `clean_t*_test.go` (test `TestCleanT1_`) |

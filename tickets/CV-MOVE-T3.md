@@ -7,7 +7,7 @@
 | **Priority** | High |
 | **Component** | move |
 | **Labels** | tests, safety, windows |
-| **Status** | In Review |
+| **Status** | Done |
 | **Source** | Test plan for CV-MOVE-3; gaps from the CV-MOVE report "not verified" list |
 | **Depends on** | CV-MOVE-3 |
 | **Files** | `move_copy_test.go` (tests only); small hooks in `move_copy.go` where needed |
