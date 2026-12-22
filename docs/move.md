@@ -97,7 +97,7 @@ A backup kept with `move --keep-backup` is removed by undo after the copy back s
 
 - **Services.** A service whose `ImagePath` points into the folder keeps the old path. The junction makes it work. If Windows starts the service before the drive is ready, it fails. `move` refuses while such a service runs. It does not edit service paths.
 - **Hard links.** Robocopy copies a hard link as a normal file. Links between files are lost. `move` counts hard-linked files before the copy, prints the extra size, adds it to the space check and continues (it never refuses). Files it cannot open are counted as unknown.
-- **Alternate data streams.** Not copied.
+- **Alternate data streams.** Robocopy copies them. Verify compares the stream names and sizes of each file. Streams on folders are not compared.
 - **ACLs and owner.** DACL, attributes and times are copied. Owner and audit entries are copied only when you run as admin.
 - **Apps that check their own path.** Some apps read the real path (not the junction) and compare it with a stored value. Some licence checks and updaters do this. Use `undo` if the app complains.
 - **Other registry keys.** By default no registry value is changed. With `--update-registry` only `InstallLocation` of uninstall entries is changed. Shortcuts, App Paths, file associations and `Run` keys keep the old path and rely on the junction.

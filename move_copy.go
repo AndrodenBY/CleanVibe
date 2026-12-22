@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -110,7 +111,54 @@ func tail(s string, n int) string {
 }
 
 // treeEntry is one listed item. Folders have size -1 and mtime 0 (folder times are not compared).
-type treeEntry struct{ size, mtime int64 }
+// streams lists a file's alternate data streams as "name:size" (robocopy copies them).
+type treeEntry struct {
+	size, mtime int64
+	streams     string
+}
+
+var (
+	procFindFirstStream = windows.NewLazySystemDLL("kernel32.dll").NewProc("FindFirstStreamW")
+	procFindNextStream  = windows.NewLazySystemDLL("kernel32.dll").NewProc("FindNextStreamW")
+)
+
+// fileStreams returns the alternate data streams of file p, sorted, as "name:size" joined by ";".
+// ponytail: files only; streams on folders are not compared.
+func fileStreams(p string) (string, error) {
+	if len(p) >= 260 && !strings.HasPrefix(p, `\\`) { // ponytail: drive paths only; long UNC paths are not prefixed
+		p = `\\?\` + p
+	}
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return "", err
+	}
+	var d struct {
+		size int64
+		name [windows.MAX_PATH + 36]uint16
+	}
+	h, _, e := procFindFirstStream.Call(uintptr(unsafe.Pointer(u)), 0, uintptr(unsafe.Pointer(&d)), 0)
+	if windows.Handle(h) == windows.InvalidHandle {
+		if e == windows.ERROR_HANDLE_EOF {
+			return "", nil
+		}
+		return "", fmt.Errorf("streams of %s: %w", p, e)
+	}
+	defer windows.FindClose(windows.Handle(h))
+	var s []string
+	for {
+		if n := windows.UTF16ToString(d.name[:]); n != "::$DATA" {
+			s = append(s, fmt.Sprintf("%s%d", strings.TrimSuffix(n, "$DATA"), d.size))
+		}
+		if r, _, e := procFindNextStream.Call(h, uintptr(unsafe.Pointer(&d))); r == 0 {
+			if e != windows.ERROR_HANDLE_EOF {
+				return "", fmt.Errorf("streams of %s: %w", p, e)
+			}
+			break
+		}
+	}
+	sort.Strings(s)
+	return strings.Join(s, ";"), nil
+}
 
 // listTree maps relative path -> size and modification time (unix seconds, files only).
 func listTree(root string) (map[string]treeEntry, error) {
@@ -127,7 +175,11 @@ func listTree(root string) (map[string]treeEntry, error) {
 		if d.IsDir() {
 			m[key] = treeEntry{size: -1}
 		} else if i, e := d.Info(); e == nil {
-			m[key] = treeEntry{i.Size(), i.ModTime().Unix()}
+			s, err := fileStreams(p)
+			if err != nil {
+				return err
+			}
+			m[key] = treeEntry{i.Size(), i.ModTime().Unix(), s}
 		}
 		return nil
 	})
@@ -144,6 +196,8 @@ func diffTrees(a, b map[string]treeEntry) []string {
 			d = append(d, fmt.Sprintf("size differs: %s (%d vs %d)", k, v.size, w.size))
 		} else if v.mtime != w.mtime {
 			d = append(d, fmt.Sprintf("time differs: %s (%d vs %d)", k, v.mtime, w.mtime))
+		} else if v.streams != w.streams {
+			d = append(d, fmt.Sprintf("data streams differ: %s (%q vs %q)", k, v.streams, w.streams))
 		}
 	}
 	for k := range b {

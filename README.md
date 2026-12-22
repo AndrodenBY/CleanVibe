@@ -260,8 +260,8 @@ Cleaning rules live in `rules.json`. It is embedded in the program. The file at 
 ## Limits and known gaps
 
 - Windows only. No Linux or macOS build.
-- `move` does not carry hard links or alternate data streams. Services and apps that check their own path may break after a move.
-- `move` copies with `robocopy`. It checks file lists and sizes, not hashes.
+- `move` does not carry hard links (they become full copies). Services and apps that check their own path may break after a move.
+- `move` copies with `robocopy`. It checks file lists, sizes, times and data streams, not hashes.
 - `orphans` and `detected` folders are heuristics. They can be wrong.
 - Rules marked `admin` are skipped in a normal terminal.
 - Recycle Bin support covers `detected` folders (`clean --recycle`) and orphan folders (`orphans --clean`). Rules always delete.

@@ -25,7 +25,7 @@ Status: **Open**, **Open (verified)** (I checked it in the code or the repo on 2
 | # | Limit | Where documented |
 |---|---|---|
 | L1 | Windows only. No Linux or macOS build. | README |
-| L2 | `move` does not carry hard links (they become full copies), alternate data streams, or edit service paths. | `docs/move.md` |
+| L2 | `move` does not carry hard links (they become full copies) or edit service paths. | `docs/move.md` |
 | L3 | `move` verifies names, sizes, mtimes. Not hashes. | README, move.md |
 | L4 | Apps that check their own real path, services started before the drive is ready, updaters that replace the junction, and tools that follow junctions can misbehave after a move. | `docs/move.md` |
 | L5 | `orphans`, `detected` folders, corral clustering are **heuristics**. They can be wrong. Read before you delete. | README, corral.md |

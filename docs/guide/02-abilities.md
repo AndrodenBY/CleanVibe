@@ -147,7 +147,7 @@ One line per `done` move or corral: `OK` or a finding (`TARGET_OFFLINE`, `DANGLI
 ## 8. What it cannot do (by design or not yet)
 
 - Linux or macOS. Installer. License file.
-- Move hard links as links, alternate data streams, services edited to a new path.
+- Move hard links as links, services edited to a new path.
 - Heal shortcuts and registry after `corral` (`--heal`, CV-CORRAL-3, not started).
 - "Move everything" corral mode; `--heal` is not built.
 - Delete through the Recycle Bin for rules (rules always delete).

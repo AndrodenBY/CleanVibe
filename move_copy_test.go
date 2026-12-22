@@ -395,3 +395,28 @@ func TestMove_11_P1_RealCopyPassesAndFolderTimeIgnored(t *testing.T) {
 		t.Fatalf("folder time caused a failure: %v", err)
 	}
 }
+
+// Robocopy copies alternate data streams. copyVerified keeps them, and verify fails when the copy lacks one.
+func TestMove_ADS_CopiedAndVerified(t *testing.T) {
+	root := t.TempDir()
+	src, dst := filepath.Join(root, "src"), filepath.Join(root, "dst")
+	mkApp(t, src)
+	f := filepath.Join(src, "sub", "a.txt")
+	if err := os.WriteFile(f+":extra", []byte("hidden"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyVerified(context.Background(), src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := fileStreams(filepath.Join(dst, "sub", "a.txt")); err != nil || s != ":extra:6" {
+		t.Fatalf("copy streams %q, %v", s, err)
+	}
+	if err := os.Remove(filepath.Join(dst, "sub", "a.txt") + ":extra"); err != nil {
+		t.Fatal(err)
+	}
+	err := verifyCopy(src, dst)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	contains(t, err.Error(), "data streams differ", "a.txt")
+}
