@@ -117,7 +117,7 @@ func (ix *OwnerIndex) Match(folder string) (app string, exact, ok bool) {
 		return "", false, false
 	}
 	for _, k := range ix.all() {
-		if k.tok == t && (len(t) >= 3) {
+		if k.tok == t { // any length: short names such as "go" match exactly only
 			return k.app, true, true
 		}
 	}

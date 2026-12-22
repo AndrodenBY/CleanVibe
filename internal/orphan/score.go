@@ -27,6 +27,7 @@ type Facts struct {
 	HasSaves  bool // a folder named save, saves, profile or documents inside
 	Truncated bool // the walk hit walkCap, so the facts are incomplete
 	HasMarker bool // a save-game or vault marker within markerDepth (CV-ORPH-8)
+	HasOther  bool // a file that is not a known settings, cache or log type, or that could not be read (CV-ORPH-9)
 }
 
 // WhyGone starts the reason of a snapshot match.
@@ -63,6 +64,9 @@ func SumRecs(r []Rec) (n int) {
 	}
 	return
 }
+
+// appDataRoots are the names of the folders that hold the vendor folders. They are never a vendor.
+var appDataRoots = map[string]bool{"local": true, "locallow": true, "roaming": true}
 
 var genericNames = map[string]bool{"data": true, "config": true, "settings": true, "users": true, "install": true}
 
@@ -113,10 +117,19 @@ func (c *Ctx) ScoreFolder(path string, roaming bool, f Facts) (recs []Rec, drop 
 			break
 		}
 	}
+	gone := false
 	for _, g := range c.gone {
 		if gt := NormName(g.Name); gt != "" && len(gt) >= 3 && gt == tok {
 			recs = append(recs, Rec{4, WhyGone + g.Name + " (uninstalled)"})
+			gone = true
 			break
+		}
+	}
+	// CV-ORPH-9: Vendor\Child belongs to the vendor, unless a snapshot proves that the child's app is gone.
+	// Exact match only: "unity" must not match "Visual Studio Community".
+	if parent := base(clean(path + "\\..")); !gone && !appDataRoots[NormName(parent)] {
+		if app, exact, _ := c.Ix.Match(parent); exact {
+			recs = append(recs, Rec{-5, "inside " + parent + ", a folder of an installed vendor (" + app + ")"})
 		}
 	}
 	if !f.Newest.IsZero() && c.now.Sub(f.Newest) > 90*24*time.Hour {
