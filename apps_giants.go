@@ -13,12 +13,13 @@ import (
 )
 
 // CV-APPS-13: hidden giants on C: (developer and runtime folders) with the safest way to relocate each.
+// CV-APPS-16 adds large Windows system items. CleanVibe never changes them and never runs a command from a hint.
 // Report only. Nothing here rates SAFE: env var first, junction only as fallback.
 
-const giantMin = 100 << 20 // below this a folder is not reported
+const giantMin = 100 << 20 // below this an item is not reported
 
 type giantRule struct {
-	Base, Rel, Tool string // Base: USERPROFILE, LOCALAPPDATA or PROGRAMDATA
+	Base, Rel, Tool string // Base: a name for giantBaseFn. Rel: a folder or a file
 	Env, Hint       string // Env: variable that relocates it ("" for none). Hint: the tool setting or advice.
 	Rating          string // "prefer-env", "tool-setting", "special" or "protected"
 	Fallback        bool   // a junction with `move` is an acceptable fallback
@@ -37,6 +38,11 @@ var giantRules = []giantRule{
 	{"LOCALAPPDATA", "Packages", "MSIX / Store apps and WSL distros", "", "do not move or junction. Move a Store app in Settings > Apps. Export a WSL distro with `wsl --export` and `wsl --import`", "special", false},
 	{"LOCALAPPDATA", "Docker", "Docker Desktop", "", "Docker Desktop > Settings > Resources > Disk image location. Do not junction the VHDX", "special", false},
 	{"PROGRAMDATA", "Package Cache", "Windows installers", "", "do not move or delete: installers and repairs need it", "special", false},
+	{"SYSTEMDRIVE", "hiberfil.sys", "Windows hibernation file", "", "needs admin: `powercfg /hibernate off` removes it, and you lose hibernation and Fast Startup. `powercfg /hibernate /type reduced` shrinks it, and you lose hibernation but keep Fast Startup", "special", false},
+	{"SYSTEMDRIVE", "pagefile.sys", "Windows page file", "", "Windows manages this file. Leave it as it is", "special", false},
+	{"SYSTEMDRIVE", "Windows.old", "Previous Windows version", "", "remove it in Settings > System > Storage > Temporary files. You then lose the way back to the old Windows version", "special", false},
+	{"WINDIR", "Installer", "Windows Installer cache", "", "do not delete: repair, update and uninstall of programs need it", "special", false},
+	{"LOCALAPPDATA", "wsl", "WSL distros", "", "make a backup with `wsl --export`, then move the distro with `wsl --manage <Distro> --move <Location>`. Do not junction the VHDX", "special", false},
 	{"USERPROFILE", ".ssh", "SSH keys", "", "", "protected", false},
 	{"USERPROFILE", ".aws", "AWS credentials", "", "", "protected", false},
 	{"USERPROFILE", ".kube", "Kubernetes credentials", "", "", "protected", false},
@@ -51,19 +57,27 @@ type giant struct {
 	Hints  []string `json:"hints"` // env var or tool setting first, junction fallback last
 }
 
-// giantSizeFn is a seam for tests (a fake 2 GB folder).
+// giantBaseFn returns the folder that a rule's Base names, or "". Seam for tests.
+var giantBaseFn = func(base string) string {
+	if base == "SYSTEMDRIVE" {
+		return defaultScope().Drive + `\` // "C:" alone would join to the drive-relative path C:hiberfil.sys
+	}
+	return os.Getenv(base)
+}
+
+// giantSizeFn is a seam for tests (a fake 2 GB folder). dirSize of a file is the size of that file.
 var giantSizeFn = dirSize
 
 func giants() []giant {
 	var res []giant
 	c := defaultScope().Drive
 	for _, r := range giantRules {
-		base := os.Getenv(r.Base)
+		base := giantBaseFn(r.Base)
 		if base == "" {
 			continue
 		}
 		dir := filepath.Join(base, r.Rel)
-		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() && !st.Mode().IsRegular() {
 			continue
 		}
 		g := giant{Folder: dir, Tool: r.Tool, Rating: r.Rating, Env: r.Env, Hints: []string{}}
