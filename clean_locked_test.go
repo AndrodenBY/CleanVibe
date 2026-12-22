@@ -30,6 +30,17 @@ func lockedFile(t *testing.T, size int) string {
 	return p
 }
 
+// openPar opens the folder that holds p, like clItem.runPath.
+func openPar(t *testing.T, p string) *os.Root {
+	t.Helper()
+	r, err := os.OpenRoot(filepath.Dir(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	return r
+}
+
 func lockedEat(t *testing.T, p string, o clOpts, keep ...string) clStats {
 	t.Helper()
 	o.Keep = keep
@@ -38,7 +49,7 @@ func lockedEat(t *testing.T, p string, o clOpts, keep ...string) clStats {
 		t.Fatal(err)
 	}
 	var st clStats
-	o.eat(p, fi, &st, true)
+	o.eat(openPar(t, p), p, fi, &st, true)
 	return st
 }
 
@@ -46,7 +57,7 @@ func fakeLockFns(t *testing.T) (trunc, queue *[]string) {
 	oldT, oldR, oldU := clTruncateFn, clRebootFn, clUserRoot
 	clUserRoot = func() string { return os.TempDir() } // test files count as inside the user profile
 	trunc, queue = &[]string{}, &[]string{}
-	clTruncateFn = func(p string) error { *trunc = append(*trunc, p); return nil }
+	clTruncateFn = func(_ *os.Root, name string) error { *trunc = append(*trunc, name); return nil }
 	clRebootFn = func(p string) error { *queue = append(*queue, p); return nil }
 	t.Cleanup(func() { clTruncateFn, clRebootFn, clUserRoot = oldT, oldR, oldU })
 	return
@@ -102,7 +113,7 @@ func TestClean_LockedFiles(t *testing.T) { // CV-CLEAN-9
 	})
 	t.Run("AC5 truncate fails: locked", func(t *testing.T) {
 		old := clTruncateFn
-		clTruncateFn = func(string) error { return errors.New("no") }
+		clTruncateFn = func(*os.Root, string) error { return errors.New("no") }
 		t.Cleanup(func() { clTruncateFn = old })
 		st := lockedEat(t, lockedFile(t, 5), clOpts{Reclaim: true})
 		if st.Locked != 1 || st.Reclaimed != 0 || st.Size != 0 {
@@ -131,7 +142,7 @@ func TestClean_LockedFiles(t *testing.T) { // CV-CLEAN-9
 		fi, _ := os.Lstat(filepath.Join(dir, "f"))
 		var st clStats
 		o := clOpts{Reclaim: true, OnReboot: true}
-		o.eat(dir, fi, &st, true) // file info of a file, path of a non-empty folder: Remove fails with "not empty"
+		o.eat(openPar(t, dir), dir, fi, &st, true) // file info of a file, path of a non-empty folder: Remove fails with "not empty"
 		if st.Errors != 1 || st.Locked != 0 || len(*tr)+len(*q) != 0 {
 			t.Errorf("%+v", st)
 		}
@@ -184,7 +195,7 @@ func TestClean_OnRebootHardening(t *testing.T) {
 		dir := t.TempDir()
 		fi, _ := os.Lstat(dir)
 		var st clStats
-		(&clOpts{OnReboot: true}).locked(dir, fi, &st)
+		(&clOpts{OnReboot: true}).locked(openPar(t, dir), dir, fi, &st)
 		if st.Queued != 0 || st.Locked != 1 || len(*q) != 0 {
 			t.Errorf("%+v %v", st, *q)
 		}
@@ -262,11 +273,11 @@ func TestClean_ReclaimOnlyLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	(&clOpts{Reclaim: true}).locked(`C:\x\db.sqlite`, fi, &st)
+	(&clOpts{Reclaim: true}).locked(nil, `C:\x\db.sqlite`, fi, &st)
 	if len(*tr) != 0 || st.Locked != 1 || st.Reclaimed != 0 || st.Size != 0 {
 		t.Errorf("sqlite: trunc=%v %+v", *tr, st)
 	}
-	(&clOpts{Reclaim: true}).locked(`C:\x\app.log`, fi, &st)
+	(&clOpts{Reclaim: true}).locked(nil, `C:\x\app.log`, fi, &st)
 	if len(*tr) != 1 || st.Reclaimed != 1 || st.Size != 7 {
 		t.Errorf("log: trunc=%v %+v", *tr, st)
 	}

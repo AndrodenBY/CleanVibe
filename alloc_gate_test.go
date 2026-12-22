@@ -31,10 +31,10 @@ func TestScan_HotPathAllocs(t *testing.T) {
 		max  float64
 		fn   func()
 	}{
-		{"clDenied", 2, func() { clDenied(p) }},                            // measured 1 (CV-CLEAN-17: was 89)
-		{"clKept one entry", 3, func() { clKept(p, keep) }},                // measured 2
-		{"eat file dry", 3, func() { dry.eat(p, fi, &st, true) }},          // measured 2: clDenied + fi.Sys
-		{"eat file dry keep", 5, func() { dryKeep.eat(p, fi, &st, true) }}, // measured 4
+		{"clDenied", 2, func() { clDenied(p) }},                                 // measured 1 (CV-CLEAN-17: was 89)
+		{"clKept one entry", 3, func() { clKept(p, keep) }},                     // measured 2
+		{"eat file dry", 3, func() { dry.eat(nil, p, fi, &st, true) }},          // measured 2: clDenied + fi.Sys
+		{"eat file dry keep", 5, func() { dryKeep.eat(nil, p, fi, &st, true) }}, // measured 4
 	} {
 		n := testing.AllocsPerRun(200, c.fn)
 		t.Logf("%s: %v allocs per call, limit %v", c.name, n, c.max)

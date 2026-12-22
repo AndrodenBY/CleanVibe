@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -27,6 +28,7 @@ type clOpts struct {
 	OnReboot  bool      // locked file: queue deletion at restart
 	Recycle   bool      // send files to the Recycle Bin instead of deleting
 	batch     []clBatched
+	dirs      map[string]fs.FileInfo // identity of each folder that has files in batch
 }
 
 type clBatched struct {
@@ -92,15 +94,58 @@ func (st *clStats) fail(p string, err error) {
 	}
 }
 
-func clRemove(p string) error {
-	err := os.Remove(p)
-	var e syscall.Errno
-	if err != nil && errors.As(err, &e) && e == 5 { // read-only attribute is one cause of access denied
-		if u, e2 := windows.UTF16PtrFromString(p); e2 == nil && windows.SetFileAttributes(u, windows.FILE_ATTRIBUTE_NORMAL) == nil {
-			err = os.Remove(p)
-		}
+// CV-CLEAN-18: a real run never goes back to a path that it has checked. Every step names one child of an
+// opened folder (os.Root), so a folder that is swapped for a junction during the walk changes nothing.
+
+var errClSwapped = errors.New("the folder was replaced during the clean, skipped")
+
+// clOpenDir opens the folder name in par, and only the folder itself. os.Root refuses a junction, but it
+// follows a relative symlink that stays inside par: the identity check refuses that.
+// Take both identities from Root: os.Lstat(path) loads the file ID later, by path.
+func clOpenDir(par *os.Root, name string) (*os.Root, error) {
+	want, err := par.Lstat(name)
+	if err != nil {
+		return nil, err
 	}
-	return err
+	scanTick(true)
+	dir, err := par.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	got, err := dir.Stat(".")
+	if err == nil && !os.SameFile(want, got) {
+		err = errClSwapped
+	}
+	if err != nil {
+		dir.Close()
+		return nil, err
+	}
+	return dir, nil
+}
+
+// clRootPath returns the real path of an opened folder, in the form of finalPath.
+func clRootPath(r *os.Root) (string, error) {
+	f, err := r.Open(".")
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(windows.Handle(f.Fd()), &buf[0], uint32(len(buf)), 0)
+	if err != nil {
+		return "", err
+	}
+	if int(n) > len(buf) {
+		return "", windows.ERROR_INSUFFICIENT_BUFFER
+	}
+	s := windows.UTF16ToString(buf[:n])
+	if strings.HasPrefix(s, `\\?\Volume{`) { // mount-point folder with no drive letter: the path as typed
+		return filepath.Clean(r.Name()), nil
+	}
+	if u, ok := strings.CutPrefix(s, `\\?\UNC\`); ok {
+		return `\\` + u, nil
+	}
+	return strings.TrimPrefix(s, `\\?\`), nil
 }
 
 // clRecycleFn is replaced in tests so they never touch the real Recycle Bin.
@@ -120,7 +165,8 @@ func (o *clOpts) skip(p string, st *clStats) bool {
 
 // eat deletes (or, in Dry mode, counts) p. A link is removed as a link and never entered.
 // self=false keeps p itself (used for the top folder of a "dir" or "walk" rule).
-func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
+// par is the opened folder that holds p. A dry run works by path and passes nil.
+func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self bool) {
 	if o.skip(p, st) {
 		return
 	}
@@ -128,13 +174,21 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 	case clIsLink(fi):
 		st.Links++
 		if !o.Dry {
-			if err := clRemove(p); err != nil {
+			if err := par.Remove(filepath.Base(p)); err != nil {
 				st.fail(p, err)
 			}
 		}
 	case fi.IsDir():
-		scanTick(true)
-		ents, err := os.ReadDir(p)
+		var dir *os.Root
+		var ents []fs.DirEntry
+		var err error
+		if o.Dry {
+			scanTick(true)
+			ents, err = os.ReadDir(p)
+		} else if dir, err = clOpenDir(par, filepath.Base(p)); err == nil {
+			defer dir.Close()
+			ents, err = fs.ReadDir(dir.FS(), ".")
+		}
 		if err != nil {
 			st.fail(p, err)
 			return
@@ -145,10 +199,11 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 				st.fail(p, err)
 				continue
 			}
-			o.eat(filepath.Join(p, e.Name()), cfi, st, true)
+			o.eat(dir, filepath.Join(p, e.Name()), cfi, st, true)
 		}
 		if self && !o.FilesOnly && !o.Dry && !o.Recycle {
-			os.Remove(p) // fails when something stays inside: that is fine
+			dir.Close()
+			par.Remove(filepath.Base(p)) // fails when something stays inside: that is fine
 		}
 	default:
 		scanTick(false)
@@ -159,12 +214,14 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 		switch {
 		case o.Dry:
 		case o.Recycle:
-			o.batch = append(o.batch, clBatched{p, fi.Size()})
+			if err := o.queue(par, p, fi); err != nil {
+				st.fail(p, err)
+			}
 			return
 		default:
-			if err := clRemove(p); err != nil {
+			if err := par.Remove(filepath.Base(p)); err != nil {
 				if clLockedErr(err) && (o.Reclaim || o.OnReboot) {
-					o.locked(p, fi, st)
+					o.locked(par, p, fi, st)
 				} else {
 					st.fail(p, err)
 				}
@@ -174,6 +231,34 @@ func (o *clOpts) eat(p string, fi fs.FileInfo, st *clStats, self bool) {
 		st.Size += fi.Size()
 		st.Files++
 	}
+}
+
+// queue adds p to the Recycle Bin batch and notes which folder it is in.
+func (o *clOpts) queue(par *os.Root, p string, fi fs.FileInfo) error {
+	d := filepath.Dir(p)
+	if o.dirs[d] == nil {
+		id, err := par.Stat(".")
+		if err != nil {
+			return err
+		}
+		if o.dirs == nil {
+			o.dirs = map[string]fs.FileInfo{}
+		}
+		o.dirs[d] = id
+	}
+	o.batch = append(o.batch, clBatched{p, fi.Size()})
+	return nil
+}
+
+// swapped: the folder of p is no longer the folder that was listed.
+func (o *clOpts) swapped(p string) bool {
+	d := filepath.Dir(p)
+	want := o.dirs[d]
+	if want == nil { // not queued by the walk
+		return false
+	}
+	now, err := os.Stat(d)
+	return err != nil || !os.SameFile(want, now)
 }
 
 // flush sends queued files to the Recycle Bin (Recycle mode only).
@@ -186,6 +271,14 @@ func (o *clOpts) flush(st *clStats) {
 			st.Errors++
 			st.Msgs = append(st.Msgs, "skipped "+s.path+": "+s.why)
 		}
+		// The shell takes paths only. A swap after this check and before the shell opens the path is not seen.
+		part = slices.DeleteFunc(part, func(b clBatched) bool {
+			bad := o.swapped(b.path)
+			if bad {
+				st.fail(b.path, errClSwapped)
+			}
+			return bad
+		})
 		if len(part) == 0 {
 			continue
 		}
