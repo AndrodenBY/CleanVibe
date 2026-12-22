@@ -46,7 +46,9 @@ func checkSpace(dst string, size int64) error {
 	if err != nil {
 		return fmt.Errorf("cannot read free space of %s: %w", dst, err)
 	}
-	if need := needBytes(size); free < need {
+	need := needBytes(size)
+	jsonMove.space(need, free)
+	if free < need {
 		return fmt.Errorf("not enough space on %s: need %s (size + 5%%), free %s",
 			filepath.VolumeName(dst), human(need), human(free))
 	}

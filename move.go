@@ -122,6 +122,9 @@ func preflight(src, dst string) error {
 	if !strings.EqualFold(fsName, "NTFS") {
 		return fmt.Errorf("target drive %s: NTFS required, got %s", filepath.VolumeName(dst), fsName)
 	}
+	if jsonMove != nil { // also with --force: then they are warnings too
+		jsonMove.block(moveBlockers(real)...)
+	}
 	return checkMoveable(real)
 }
 
@@ -132,7 +135,7 @@ func moveCtx(ctx context.Context, src, dst string) error {
 		return err
 	}
 	defer unlock()
-	if err := recoverMoves(); err != nil {
+	if err := recoverForMove(); err != nil {
 		return err
 	}
 	if err := preflight(src, dst); err != nil {
@@ -150,6 +153,7 @@ func moveCtx(ctx context.Context, src, dst string) error {
 	}
 	rec := newRecord(src, dst, sameVolume(src, dst))
 	rec.KeepBackup = keepBackup
+	jsonMove.record(rec)
 	if rec.Same {
 		fmt.Println("same drive: renaming (no copy)")
 		if err := rec.save(); err != nil { // journal first: no record, no move
@@ -158,6 +162,7 @@ func moveCtx(ctx context.Context, src, dst string) error {
 		return moveSame(rec)
 	}
 	size := dirSize(src)
+	jsonMove.size(size)
 	if linked, extra, unknown := hardLinks(src); linked > 0 || unknown > 0 {
 		if linked > 0 {
 			fmt.Printf("warning: %d hard-linked files will be copied as full files (+%s extra, links are lost)\n", linked, human(extra))
@@ -268,6 +273,12 @@ func moveDryRun(src, dst string) error {
 	if err := checkNotRunning(src); err != nil {
 		return err
 	}
+	same := sameVolume(src, dst)
+	if jsonMove != nil {
+		jsonMove.paths(src, dst)
+		jsonMove.Mode = modeName(same)
+		jsonMove.size(dirSize(src)) // the text output does not measure a same-drive move
+	}
 	if !forceMove {
 		fmt.Println("blockers: none")
 	}
@@ -280,9 +291,10 @@ func moveDryRun(src, dst string) error {
 	if updateRegistry {
 		reg = "rewrite InstallLocation to " + dst
 	}
-	if sameVolume(src, dst) {
+	if same {
 		fmt.Println("mode: rename (same drive, no copy, no extra space)")
-		fmt.Printf("planned steps:\n  1. journal record\n  2. rename %s -> %s\n  3. junction %s -> %s\n  4. %s\n", src, dst, src, dst, reg)
+		printSteps("  %d. %s\n", "journal record",
+			fmt.Sprintf("rename %s -> %s", src, dst), fmt.Sprintf("junction %s -> %s", src, dst), reg)
 		return nil
 	}
 	size := dirSize(src)
@@ -303,9 +315,19 @@ func moveDryRun(src, dst string) error {
 		cleanup = "keep " + old
 	}
 	fmt.Println("mode: copy (different drive)")
-	fmt.Printf("planned steps:\n  [1/4] journal record, rename probe of %s\n  [2/4] copy %s -> %s and verify\n  [3/4] rename %s -> %s, junction %s -> %s\n  [4/4] %s, %s\n",
-		src, src, dst, src, old, src, dst, reg, cleanup)
+	printSteps("  [%d/4] %s\n", "journal record, rename probe of "+src, fmt.Sprintf("copy %s -> %s and verify", src, dst),
+		fmt.Sprintf("rename %s -> %s, junction %s -> %s", src, old, src, dst), reg+", "+cleanup)
 	return nil
+}
+
+func printSteps(format string, steps ...string) {
+	fmt.Println("planned steps:")
+	for i, s := range steps {
+		fmt.Printf(format, i+1, s)
+	}
+	if jsonMove != nil {
+		jsonMove.Steps = steps
+	}
 }
 
 // probeSuffix names the folder during the probe. Recovery renames it back (see rollback).
@@ -398,6 +420,7 @@ func undoMoveCtx(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	jsonMove.paths(src, "")
 	rs, err := loadJournal()
 	if err != nil {
 		return err
@@ -406,6 +429,7 @@ func undoMoveCtx(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	jsonMove.record(r)
 	if !isJunction(r.Src) {
 		if exists(r.Src) && exists(r.Dst) {
 			return fmt.Errorf("%s is not a junction (an updater replaced it with a real folder): refusing to overwrite it with the older copy at %s; run cleanvibe doctor", r.Src, r.Dst)
