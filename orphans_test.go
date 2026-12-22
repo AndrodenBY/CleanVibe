@@ -38,8 +38,8 @@ func TestOrphans_FindOrphans(t *testing.T) {
 	for _, o := range c.findOrphans(local, roaming, lvWeak) {
 		got[filepath.Base(o.Path)] = o.Level
 	}
-	if got["Zombie"] != lvStrong || got["Leftover"] != lvStrong {
-		t.Errorf("want Zombie and Leftover strong (1+2+2): %v", got)
+	if got["Zombie"] != lvStrong || got["Leftover"] != lvWeak {
+		t.Errorf("want Zombie strong (1+2+2) and Leftover weak (vendor installed, CV-ORPH-9): %v", got)
 	}
 	for _, n := range []string{"Microsoft", "Live App", "Vend"} {
 		if _, ok := got[n]; ok {
@@ -107,14 +107,14 @@ func setupTree(t *testing.T) (root, local, roaming string, now time.Time) {
 			os.Chtimes(all[i], old, old)
 		}
 	}
-	ttouch(t, filepath.Join(local, "Strong", "Cache", "a.bin"))   // 1+2+2 = 5
-	ttouch(t, filepath.Join(local, "GoodOne", "notes.json"))      // 1+2 = 3
-	ttouch(t, filepath.Join(local, "WeakOne", "notes.txt"))       // fresh: 1
-	ttouch(t, filepath.Join(local, "BadOne", "x.dll"))            // fresh + dll: -2
-	ttouch(t, filepath.Join(local, "Microsoft", "Deep", "a.txt")) // deny
-	ttouch(t, filepath.Join(local, "Packages", "a.txt"))          // deny
-	ttouch(t, filepath.Join(local, "loosefile.txt"))              // file: ignored
-	ttouch(t, filepath.Join(roaming, "Ünï Prögramm 日本", "a.txt")) // unicode + space, roaming
+	ttouch(t, filepath.Join(local, "Strong", "Cache", "a.bin"))    // 1+2+2 = 5
+	ttouch(t, filepath.Join(local, "GoodOne", "notes.json"))       // 1+2 = 3
+	ttouch(t, filepath.Join(local, "WeakOne", "notes.txt"))        // fresh: 1
+	ttouch(t, filepath.Join(local, "BadOne", "x.dll"))             // fresh + dll: -2
+	ttouch(t, filepath.Join(local, "Microsoft", "Deep", "a.txt"))  // deny
+	ttouch(t, filepath.Join(local, "Packages", "a.txt"))           // deny
+	ttouch(t, filepath.Join(local, "loosefile.txt"))               // file: ignored
+	ttouch(t, filepath.Join(roaming, "Ünï Prögramm 日本", "a.json")) // unicode + space, roaming
 	for _, n := range []string{"Strong", "GoodOne"} {
 		age(filepath.Join(local, n))
 	}

@@ -105,6 +105,8 @@ func classify(path string, roaming bool, f folderFacts) string {
 		return clsUserdata
 	case f.Truncated:
 		return clsUserdata // not all of it was seen
+	case f.HasOther:
+		return clsUserdata // may be a document (CV-ORPH-9)
 	case f.OnlyCache:
 		return clsCache
 	case roaming || f.HasConfig:
@@ -122,6 +124,20 @@ func evidenceOf(recs []orphanRec) string {
 	return evUnmatched
 }
 
+// cacheDirs are exact folder names whose files are cache or logs, whatever their type.
+var cacheDirs = map[string]bool{"log": true, "logs": true, "temp": true, "tmp": true, "crash": true, "crashes": true, "crashpad": true, "crashdumps": true, "crashreports": true}
+
+// inCacheDir reports whether a file at rel sits below a cache, log or temp folder.
+func inCacheDir(rel string) bool {
+	dirs := strings.Split(strings.ToLower(rel), "\\")
+	for _, d := range dirs[:len(dirs)-1] {
+		if cacheDirs[d] || strings.Contains(d, "cache") {
+			return true
+		}
+	}
+	return false
+}
+
 var walkCap = 20000 // var so a test can lower it
 
 // gatherFacts walks a folder once, with a file count cap.
@@ -129,6 +145,7 @@ func gatherFacts(p string) (f folderFacts) {
 	n := 0
 	filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
 		if err != nil {
+			f.HasOther = true // not seen, so not known to be settings or cache
 			return nil
 		}
 		if n++; n > walkCap {
@@ -139,10 +156,12 @@ func gatherFacts(p string) (f folderFacts) {
 			f.HasSaves = true
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return filepath.SkipDir // junctions and links: never follow
+			f.HasOther = true
+			return nil // WalkDir does not follow links. SkipDir here would skip the files after the link.
 		}
 		info, e := d.Info()
-		if rel, _ := filepath.Rel(p, q); q != p && strings.Count(rel, `\`) < markerDepth && e == nil && isMarker(rel, d, info.Size()) {
+		rel, _ := filepath.Rel(p, q)
+		if q != p && strings.Count(rel, `\`) < markerDepth && e == nil && isMarker(rel, d, info.Size()) {
 			f.HasMarker = true
 		}
 		if e == nil {
@@ -161,6 +180,15 @@ func gatherFacts(p string) (f folderFacts) {
 				f.HasExe = true
 			case ".db", ".sqlite", ".sqlite3":
 				f.HasData = true
+				// isMarker judges databases down to markerDepth only.
+				if strings.Count(rel, "\\") >= markerDepth && !inCacheDir(rel) {
+					f.HasOther = true
+				}
+			case ".log", ".tmp", ".dmp", ".cache":
+			default:
+				if !inCacheDir(rel) {
+					f.HasOther = true
+				}
 			}
 		}
 		return nil

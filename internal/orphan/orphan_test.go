@@ -266,3 +266,41 @@ func TestApps_OwnerCases(t *testing.T) {
 		}
 	})
 }
+
+// CV-ORPH-9 AC1, AC2, AC3, AC7: a folder inside the folder of an installed vendor.
+func TestOrphans_ScoreVendorChild(t *testing.T) {
+	now := time.Now()
+	old := now.Add(-200 * 24 * time.Hour)
+	list := []AppInfo{{Name: "Adobe Photoshop 2025", Publisher: "Adobe"}, {Name: "Local", Publisher: "WPEngine, Inc."}}
+	p := `C:\U\Roaming\Adobe\CameraRaw`
+	c := NewCtx(list, nil, now)
+	for _, f := range []Facts{{Newest: old}, {Newest: old, OnlyCache: true}} {
+		for _, roam := range []bool{true, false} {
+			r, drop := c.ScoreFolder(p, roam, f)
+			if drop || LevelOf(SumRecs(r)) >= LvGood || !recWhy(r, "inside Adobe, a folder of an installed vendor (Adobe Photoshop 2025)") {
+				t.Errorf("drop=%v %v", drop, r)
+			}
+		}
+	}
+	gone := NewCtx(list, []snapshot.Entry{{Name: "CameraRaw"}}, now)
+	if r, _ := gone.ScoreFolder(p, true, Facts{Newest: old}); LevelOf(SumRecs(r)) < LvGood || recWhy(r, "installed vendor") {
+		t.Errorf("snapshot match: %v", r)
+	}
+	// The app named Local does not own everything under AppData\Local.
+	if r, _ := c.ScoreFolder(`C:\U\Local\Zombie`, false, Facts{Newest: old}); SumRecs(r) != 3 {
+		t.Errorf("no vendor: %v", r)
+	}
+}
+
+// CV-ORPH-9 AC6: short names match exactly, never by substring.
+func TestOrphans_MatchShortNames(t *testing.T) {
+	ix := NewOwnerIndex([]AppInfo{{Name: "Go Programming Language", Exes: []string{"go.exe"}}, {Name: "Django Studio"}})
+	if app, exact, ok := ix.Match("go"); app != "Go Programming Language" || !exact || !ok {
+		t.Errorf("go: %q %v %v", app, exact, ok)
+	}
+	for _, n := range []string{"g", "o", "dj", "gox", "ogo"} {
+		if app, _, ok := ix.Match(n); ok {
+			t.Errorf("%s must have no owner, got %q", n, app)
+		}
+	}
+}
