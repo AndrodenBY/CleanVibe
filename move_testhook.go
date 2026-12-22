@@ -13,6 +13,7 @@ import (
 // move_testhook_off.go and ignores these variables.
 //
 //	CLEANVIBE_CRASH_AT=before-<state>|after-<state>  exit with code 3 at that journal step, or at "probe-renamed" (between the two probe renames)
+//	                                                 undo steps: before-/after-undoing, undo-unlinked, undo-copied, before-/after-restored, undo-moved, before-/after-undone
 //	CLEANVIBE_HOLD_AT=before-<state>|after-<state>   sleep 5 minutes at that step (lock stays held)
 //	CLEANVIBE_FORCE_COPY=1                          treat every target as another drive (copy path)
 //	CLEANVIBE_FAKE_FREE=<bytes>                      report this many free bytes on the target drive

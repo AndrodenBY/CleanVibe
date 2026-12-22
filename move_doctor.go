@@ -70,7 +70,7 @@ type finding struct {
 // diagnose checks one move record against the disk. It changes nothing.
 func diagnose(r record) []finding {
 	if !r.final() {
-		return []finding{{Kind: dgUnfinished, Msg: fmt.Sprintf("%s: unfinished record (state %s), run cleanvibe undo", r.Src, r.State)}}
+		return []finding{{Kind: dgUnfinished, Msg: fmt.Sprintf("%s: unfinished record (state %s), run cleanvibe undo", r.Src, r.status())}}
 	}
 	if r.State != stDone {
 		return nil // undone and rolledback need no check
@@ -268,14 +268,9 @@ func resolveClobbered(path string, reMove, force, yes bool) error {
 	if err != nil {
 		return err
 	}
-	var r *record
-	for i := range rs {
-		if rs[i].State == stDone && strings.EqualFold(rs[i].Src, src) {
-			r = &rs[i] // newest wins
-		}
-	}
-	if r == nil {
-		return fmt.Errorf("no finished move recorded for %s", src)
+	r, err := newestFor(rs, src)
+	if err != nil {
+		return err
 	}
 	var kinds []string
 	for _, f := range diagnose(*r) {
@@ -290,12 +285,21 @@ func resolveClobbered(path string, reMove, force, yes bool) error {
 		}
 		return fmt.Errorf("%s: diagnosis is %s, not %s; nothing was changed", r.Src, d, dgClobbered)
 	}
-	if u := onlyIn(r.Dst, r.Src); len(u) > 0 {
+	var msgs []string
+	report := func(u []string, what string) {
+		if len(u) == 0 {
+			return
+		}
 		list, more := u, ""
 		if len(u) > 20 {
 			list, more = u[:20], fmt.Sprintf("\n  ... and %d more", len(u)-20)
 		}
-		msg := fmt.Sprintf("%d file(s) exist only in %s:\n  %s%s", len(u), r.Dst, strings.Join(list, "\n  "), more)
+		msgs = append(msgs, fmt.Sprintf("%d file(s) %s:\n  %s%s", len(u), what, strings.Join(list, "\n  "), more))
+	}
+	report(onlyIn(r.Dst, r.Src), "exist only in "+r.Dst)
+	report(betterIn(r.Dst, r.Src), "in "+r.Src+" look incomplete or older than in "+r.Dst)
+	if len(msgs) > 0 {
+		msg := strings.Join(msgs, "\n")
 		if !force {
 			return fmt.Errorf("%s\nnothing was changed; copy what you need to %s, or add --force to lose them", msg, r.Src)
 		}
@@ -365,6 +369,40 @@ func onlyIn(a, b string) (out []string) {
 		out = append(out, f)
 	}
 	return
+}
+
+// betterIn lists the files that both trees hold and where the copy in b may be the bad one: another size
+// and not newer, older, or a half-written copy of the file in a (an undo of an older version that
+// crashed leaves these). A file that cannot be read counts too. It skips the same files as onlyIn.
+func betterIn(a, b string) (out []string) {
+	for _, f := range listFiles(a) {
+		if strings.HasSuffix(f, `\`) || disposable(f) {
+			continue
+		}
+		pa, pb := filepath.Join(a, f), filepath.Join(b, f)
+		fb, errB := os.Lstat(pb)
+		if errors.Is(errB, os.ErrNotExist) {
+			continue // onlyIn reports it
+		}
+		fa, errA := os.Lstat(pa)
+		if errA != nil || errB != nil {
+			out = append(out, f)
+			continue
+		}
+		ta, tb := fa.ModTime().Unix(), fb.ModTime().Unix()
+		if ta == tb && fa.Size() == fb.Size() {
+			continue
+		}
+		bad := ta >= tb
+		if !bad {
+			equal, partial, err := compareFile(pb, pa)
+			bad = err != nil || partial && !equal
+		}
+		if bad {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func disposable(rel string) bool {
