@@ -15,11 +15,31 @@ import (
 
 // Replaced in tests so they never touch a real locked file or the reboot queue.
 var (
-	clTruncateFn = func(p string) error { return os.Truncate(p, 0) }
+	clTruncateFn = clTruncate
 	clRebootFn   = clQueueDelete
 	clUserRoot   = func() string { return os.Getenv("USERPROFILE") }
 	clWritableFn = clNonAdminCanSwap
 )
+
+// clTruncate empties the file name in the opened folder par. It opens first and empties after the identity
+// check, because os.Root follows a relative symlink that stays inside par.
+func clTruncate(par *os.Root, name string) error {
+	want, err := par.Lstat(name)
+	if err != nil {
+		return err
+	}
+	f, err := par.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if got, err := f.Stat(); err != nil {
+		return err
+	} else if !os.SameFile(want, got) {
+		return errClSwapped
+	}
+	return f.Truncate(0)
+}
 
 // clQueueDelete asks Windows to delete p at the next restart. Needs admin.
 func clQueueDelete(p string) error {
@@ -129,15 +149,22 @@ func clReclaimable(name string) bool {
 
 // locked handles a file that cannot be deleted because it is in use.
 // Reclaim empties it now, for log-like files only (clReclaimable). OnReboot queues its deletion. When neither works it counts as locked.
-func (o *clOpts) locked(p string, fi fs.FileInfo, st *clStats) {
+func (o *clOpts) locked(par *os.Root, p string, fi fs.FileInfo, st *clStats) {
 	done := false
-	if o.Reclaim && clReclaimable(p) && clTruncateFn(p) == nil {
+	if o.Reclaim && clReclaimable(p) && clTruncateFn(par, filepath.Base(p)) == nil {
 		st.Reclaimed++
 		st.Size += fi.Size()
 		done = true
 	}
 	if o.OnReboot {
 		fp, err := clRebootTarget(p, fi)
+		if err == nil { // CV-CLEAN-18: the path must still lead into the folder that was listed
+			if real, e := clRootPath(par); e != nil {
+				err = e
+			} else if clNorm(filepath.Dir(fp)) != clNorm(real) {
+				err = errClSwapped
+			}
+		}
 		if err != nil {
 			if len(st.Msgs) < 5 {
 				st.Msgs = append(st.Msgs, "on-reboot refused "+p+": "+err.Error())

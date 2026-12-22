@@ -112,39 +112,60 @@ func (it *clItem) run(dry, recycle bool, keep []string) clStats {
 	var st clStats
 	links := 0
 	for _, p := range it.Paths {
-		fi, err := os.Lstat(p)
-		if err != nil {
-			continue
-		}
-		if bad, err := clDeniedReal(p); bad { // CV-CLEAN-11: lexical and real path, once per root
-			if err != nil {
-				st.Errors++
-				st.Msgs = append(st.Msgs, p+": "+err.Error())
-			} else {
-				st.Denied++
-			}
-			continue
-		}
-		if clIsLink(fi) && it.mode != "glob" { // never enter or delete through a root link
+		if it.runPath(p, dry, recycle, keep, &st) {
 			links++
-			st.Links++
-			continue
 		}
-		if it.mode != "glob" && !fi.IsDir() { // dir and walk rules work on folders only
-			continue
-		}
-		clWalksMu.Lock()
-		clWalks++
-		clWalksMu.Unlock()
-		o := it.opts(dry, keep)
-		o.Recycle = recycle
-		o.eat(p, fi, &st, it.mode == "glob")
-		o.flush(&st)
 	}
 	if links > 0 && links == len(it.Paths) {
 		it.Skip = "link"
 	}
 	return st
+}
+
+// runPath walks one path of the item. It returns true when p is a root link, which is left alone.
+func (it *clItem) runPath(p string, dry, recycle bool, keep []string, st *clStats) (link bool) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return false
+	}
+	var par *os.Root
+	if !dry { // CV-CLEAN-18: opened before the deny check, so a swap after the check has no effect
+		if par, err = os.OpenRoot(filepath.Dir(p)); err != nil {
+			st.fail(p, err)
+			return false
+		}
+		defer par.Close()
+	}
+	bad, err := clDeniedReal(p) // CV-CLEAN-11: lexical and real path, once per root
+	if !bad && !dry {           // the folder that is open, not the one the path leads to now
+		var real string
+		real, err = clRootPath(par)
+		bad = err != nil || clDenied(filepath.Join(real, filepath.Base(p)))
+	}
+	if bad {
+		if err != nil {
+			st.Errors++
+			st.Msgs = append(st.Msgs, p+": "+err.Error())
+		} else {
+			st.Denied++
+		}
+		return false
+	}
+	if clIsLink(fi) && it.mode != "glob" { // never enter or delete through a root link
+		st.Links++
+		return true
+	}
+	if it.mode != "glob" && !fi.IsDir() { // dir and walk rules work on folders only
+		return false
+	}
+	clWalksMu.Lock()
+	clWalks++
+	clWalksMu.Unlock()
+	o := it.opts(dry, keep)
+	o.Recycle = recycle
+	o.eat(par, p, fi, st, it.mode == "glob")
+	o.flush(st)
+	return false
 }
 
 func (it *clItem) measure(keep []string) { it.clStats = it.run(true, false, keep) }
