@@ -43,7 +43,7 @@ func loadCorrals() ([]corralRecord, error) {
 		return rs, nil
 	}
 	if brs, berr := parse(p + ".bak"); berr == nil {
-		fmt.Printf("warning: journal %s is damaged (%v), using the backup %s.bak\n", p, err, p)
+		corralNote(os.Stdout, "warning: journal %s is damaged (%v), using the backup %s.bak", p, err, p)
 		return brs, nil
 	}
 	return nil, fmt.Errorf("journal %s is damaged and has no valid backup: %w", p, err)
@@ -72,7 +72,7 @@ func (c *corralRecord) set(state string) {
 	crashAt("corral-before-" + state)
 	c.State = state
 	if err := c.save(); err != nil {
-		fmt.Println("warning: could not write journal:", err)
+		corralNote(os.Stdout, "warning: could not write journal: %v", err)
 	}
 	crashAt("corral-after-" + state)
 }
@@ -98,6 +98,7 @@ func corralMove(args []string, w io.Writer) error {
 		switch args[i] {
 		case "--yes":
 			yes = true
+			corralSet("dry_run", false)
 		case "--cluster":
 			cluster, hasCluster = next(), true
 		case "--into":
@@ -124,7 +125,7 @@ func corralMove(args []string, w io.Writer) error {
 	if root != "" {
 		roots = []string{root}
 	} else {
-		roots = corralRootsFn(w)
+		roots = corralFindRoots(w)
 	}
 	type hit struct {
 		root string
@@ -201,9 +202,12 @@ func corralDo(root, into string, cl corralCluster, yes bool, w io.Writer) error 
 	rec.NewTarget = !exists(target) || rec.staged()
 
 	fmt.Fprintf(w, "corral %s: %d item(s) from %s into %s\\\n", cl.Name, len(rec.Items), root, into)
+	var moves []corralJSONMove
 	for _, it := range rec.Items {
 		fmt.Fprintf(w, "  %s\n", filepath.Base(it.From))
+		moves = append(moves, corralJSONMove{it.From, it.To})
 	}
+	corralSet("moves", moves)
 	if !yes {
 		fmt.Fprintln(w, "dry run, nothing moved. Add --yes to move.")
 		return nil
@@ -220,6 +224,8 @@ func corralDo(root, into string, cl corralCluster, yes bool, w io.Writer) error 
 	if err := rec.save(); err != nil { // journal first: no journal, no move
 		return fmt.Errorf("cannot write journal, nothing moved: %w", err)
 	}
+	corralSet("id", rec.ID)
+	corralSet("state", rec.State)
 	crashAt("corral-journaled")
 	if err := doRenames(rec); err != nil {
 		fmt.Fprintf(w, "failed: %v\nrolling back\n", err)
@@ -232,12 +238,14 @@ func corralDo(root, into string, cl corralCluster, yes bool, w io.Writer) error 
 			return fmt.Errorf("%w (rollback incomplete, run cleanvibe undo: %v)%s", err, rerr, held)
 		}
 		rec.set(stRolledBack)
+		corralSet("state", rec.State)
 		return fmt.Errorf("%w (nothing was moved)%s", err, held)
 	}
 	rec.set(stDone)
+	corralSet("state", rec.State)
 	fmt.Fprintf(w, "done. %d item(s) are in %s. Undo: cleanvibe corral --undo %s\n", len(rec.Items), target, rec.ID)
 	if rec.MSI {
-		fmt.Fprintln(w, "warning: this app is MSI-managed. Its MSI paths still point to the old place in the root (repair or uninstall through Windows may fail).")
+		corralNote(w, "warning: this app is MSI-managed. Its MSI paths still point to the old place in the root (repair or uninstall through Windows may fail).")
 	}
 	return nil
 }
@@ -344,9 +352,9 @@ func recoverCorrals() error {
 		if c.final() || (c.PID != os.Getpid() && pidAlive(c.PID)) {
 			continue
 		}
-		fmt.Printf("recovering unfinished corral %s (%s)\n", c.ID, c.Name)
+		corralNote(os.Stdout, "recovering unfinished corral %s (%s)", c.ID, c.Name)
 		if err := revertCorral(c); err != nil {
-			fmt.Println("  could not recover, fix by hand:", err)
+			corralNote(os.Stdout, "  could not recover, fix by hand: %v", err)
 			continue
 		}
 		c.set(stRolledBack)
@@ -376,6 +384,8 @@ func corralUndo(id string, w io.Writer) error {
 	if c == nil {
 		return errors.New("no finished corral to undo")
 	}
+	corralSet("id", c.ID)
+	corralSet("state", c.State)
 	for _, it := range c.Items { // refuse before the first rename
 		toE, fromE := exists(it.To), exists(it.From)
 		if toE {
@@ -392,6 +402,7 @@ func corralUndo(id string, w io.Writer) error {
 		return fmt.Errorf("undo incomplete, run it again after fixing: %w", err)
 	}
 	c.set(stUndone)
+	corralSet("state", c.State)
 	fmt.Fprintf(w, "undone. %d item(s) are back in %s\n", len(c.Items), c.Root)
 	return nil
 }

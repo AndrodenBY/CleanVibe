@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -47,7 +50,85 @@ type corralCluster struct {
 	Items   []spillItem
 }
 
+// corralJSON is the object that --json prints (CV-CORRAL-5). It is nil in text mode.
+var corralJSON map[string]any
+
+// corralSet sets one field of the --json object. It does nothing in text mode.
+func corralSet(key string, v any) {
+	if corralJSON != nil {
+		corralJSON[key] = v
+	}
+}
+
+// corralNote prints one line to w. With --json the line goes into "warnings" instead.
+func corralNote(w io.Writer, format string, a ...any) {
+	s := fmt.Sprintf(format, a...)
+	if corralJSON == nil {
+		fmt.Fprintln(w, s)
+		return
+	}
+	s = strings.TrimPrefix(strings.TrimSpace(s), "warning: ")
+	corralJSON["warnings"] = dedupe(append(corralJSON["warnings"].([]string), s))
+}
+
+// corralFindRoots calls corralRootsFn and keeps its notes about roots.txt for --json.
+func corralFindRoots(w io.Writer) []string {
+	if corralJSON == nil {
+		return corralRootsFn(w)
+	}
+	var b bytes.Buffer
+	roots := corralRootsFn(&b)
+	for l := range strings.Lines(b.String()) {
+		corralNote(w, "%s", l)
+	}
+	return roots
+}
+
+type corralJSONCluster struct {
+	Root    string   `json:"root"`
+	Name    string   `json:"name"` // "(unknown)" as in the text, so --cluster accepts it
+	Score   int      `json:"score"`
+	Items   []string `json:"items"` // a folder ends with a backslash
+	Reasons []string `json:"reasons"`
+}
+
+type corralJSONMove struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// corralCmd runs corral. With --json it prints one object to w, also when the command fails.
 func corralCmd(args []string, w io.Writer) error {
+	if !slices.Contains(args, "--json") {
+		return corralRun(args, w)
+	}
+	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--json" })
+	corralJSON = map[string]any{"warnings": []string{}}
+	defer func() { corralJSON = nil }()
+	switch { // every field of the command is present, also after an early error
+	case slices.Contains(args, "--cluster"):
+		corralSet("dry_run", true)
+		corralSet("moves", []corralJSONMove{})
+	case len(args) > 0 && args[0] == "--scan":
+		corralSet("clusters", []corralJSONCluster{})
+	case len(args) > 0 && args[0] == "--heal":
+		corralSet("healed", []healChange{})
+		fallthrough
+	case len(args) > 0 && args[0] == "--undo":
+		corralSet("id", "")
+		corralSet("state", "")
+	}
+	err := corralRun(args, io.Discard)
+	if err != nil {
+		corralSet("error", err.Error())
+	}
+	if werr := json.NewEncoder(w).Encode(corralJSON); err == nil {
+		err = werr
+	}
+	return err
+}
+
+func corralRun(args []string, w io.Writer) error {
 	if len(args) >= 1 && args[0] == "--undo" {
 		if len(args) > 2 {
 			return errors.New(corralUsage)
@@ -71,15 +152,16 @@ func corralCmd(args []string, w io.Writer) error {
 	if len(args) != 1 || args[0] != "--scan" {
 		return corralMove(args, w)
 	}
-	roots := corralRootsFn(w)
+	roots := corralFindRoots(w)
 	if len(roots) == 0 {
-		fmt.Fprintln(w, "no app roots found (see roots.txt)")
+		corralNote(w, "no app roots found (see roots.txt)")
 	}
+	found := []corralJSONCluster{}
 	for _, r := range roots {
 		cl, err := scanRoot(r)
 		switch {
 		case err != nil:
-			fmt.Fprintf(w, "root %s skipped: cannot be read\n", r)
+			corralNote(w, "root %s skipped: cannot be read", r)
 		case len(cl) == 0:
 			fmt.Fprintf(w, "root %s: no root dump found\n", r)
 		default:
@@ -90,9 +172,15 @@ func corralCmd(args []string, w io.Writer) error {
 					name = "(unknown)"
 				}
 				fmt.Fprintf(w, "  [score %d] %s: %d item(s)\n      reasons: %s\n      items: %s\n", c.Score, name, len(c.Items), strings.Join(c.Reasons, "; "), itemList(c.Items))
+				j := corralJSONCluster{Root: r, Name: name, Score: c.Score, Reasons: c.Reasons}
+				for _, it := range c.Items {
+					j.Items = append(j.Items, it.Name)
+				}
+				found = append(found, j)
 			}
 		}
 	}
+	corralSet("clusters", found)
 	return nil
 }
 
