@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // CV-MOVE-16 tests. Temp folders only; the drive check is faked.
@@ -484,5 +485,46 @@ func TestMove_Resolve_ReMoveRefusesExistingStale(t *testing.T) {
 	}
 	if !exists(dst) || onlyRecord(t).State != stDone {
 		t.Fatal("refusal changed something")
+	}
+}
+
+// CV-MOVE-25 AC6: a done record of an undo that crashed in an older version. The partial source has the same names.
+func TestMove_Resolve_25AC6_BetterTargetFileRefused(t *testing.T) {
+	ts := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC) // the file times of mkApp
+	for _, c := range []struct {
+		name, content string
+		at            time.Time
+		want          bool // refused
+	}{
+		{"shorter, same time", "he", ts, true},
+		{"shorter, source older", "he", ts.Add(-time.Hour), true},
+		{"same size, source older", "world", ts.Add(-time.Hour), true},
+		{"half-written, source newer", "he\x00\x00\x00", ts.Add(time.Hour), true},
+		{"updated, source newer", "updated", ts.Add(time.Hour), false},    // AC7
+		{"same content, source newer", "hello", ts.Add(time.Hour), false}, // AC7
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src, dst := clobbered(t)
+			p := filepath.Join(src, "sub", "a.txt")
+			os.WriteFile(p, []byte(c.content), 0o644)
+			os.Chtimes(p, c.at, c.at)
+			err := doctor([]string{"--resolve", src, "--keep-c", "--yes"})
+			if !c.want {
+				if err != nil || exists(dst) || onlyRecord(t).Retired == "" {
+					t.Fatalf("a real updater case is refused: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("refusal expected")
+			}
+			contains(t, err.Error(), `sub\a.txt`, "--force", "nothing was changed")
+			if b, _ := os.ReadFile(p); string(b) != c.content || !intact(dst) || onlyRecord(t).State != stDone {
+				t.Fatal("refusal changed something")
+			}
+			if err := doctor([]string{"--resolve", src, "--keep-c", "--force", "--yes"}); err != nil || exists(dst) {
+				t.Fatalf("--force: %v", err)
+			}
+		})
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -400,14 +402,9 @@ func undoMoveCtx(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	var r *record
-	for i := range rs {
-		if rs[i].State == stDone && strings.EqualFold(rs[i].Src, src) {
-			r = &rs[i] // newest wins
-		}
-	}
-	if r == nil {
-		return fmt.Errorf("no finished move recorded for %s", src)
+	r, err := newestFor(rs, src)
+	if err != nil {
+		return err
 	}
 	if !isJunction(r.Src) {
 		if exists(r.Src) && exists(r.Dst) {
@@ -426,13 +423,24 @@ func undoMoveCtx(ctx context.Context, path string) error {
 			return err
 		}
 	}
+	if !r.Same {
+		if err := killChildrenOnExit(); err != nil {
+			return fmt.Errorf("cannot tie robocopy to this process, nothing was changed: %w", err)
+		}
+	}
+	if err := r.setUndo(undoUndoing); err != nil { // journal first: no record, no undo
+		return fmt.Errorf("cannot write journal, nothing was changed: %w", err)
+	}
 	if err := os.Remove(r.Src); err != nil { // junction only, never RemoveAll
+		r.set(stDone)
 		return fmt.Errorf("cannot remove junction: %w", err)
 	}
+	crashAt("undo-unlinked")
 	relink := func(cause error) error {
-		if e := mkJunction(r.Src, r.Dst); e != nil {
-			return fmt.Errorf("%w (and could not restore the junction: %v)", cause, e)
+		if e := mkJunction(r.Src, r.Dst); e != nil { // the record stays "undoing", so recovery tries again
+			return fmt.Errorf("%w (and could not restore the junction: %v; the full copy is %s, run cleanvibe undo to repair)", cause, e, r.Dst)
 		}
+		r.set(stDone)
 		return cause
 	}
 	if r.Same {
@@ -444,10 +452,14 @@ func undoMoveCtx(ctx context.Context, path string) error {
 		if err := copyVerified(ctx, r.Dst, r.Src); err != nil {
 			return relink(err)
 		}
-		if err := os.RemoveAll(r.Dst); err != nil {
-			fmt.Printf("warning: %s was not fully removed: %v\n", r.Dst, err)
+		crashAt("undo-copied")
+		if err := r.setUndo(undoRestored); err != nil { // never delete Dst while the journal calls it the real copy
+			os.RemoveAll(r.Src) // ignored: our own copy, Dst is complete; relink reports a leftover
+			return relink(fmt.Errorf("cannot write journal, %s was not removed: %w", r.Dst, err))
 		}
+		removeUndone(r.Dst)
 	}
+	crashAt("undo-moved")
 	if r.Old != "" && r.KeepBackup && exists(r.Old) { // the target copy was just restored, the older backup is stale
 		if err := os.RemoveAll(r.Old); err != nil {
 			fmt.Printf("warning: backup %s was not fully removed: %v\n", r.Old, err)
@@ -455,13 +467,43 @@ func undoMoveCtx(ctx context.Context, path string) error {
 			fmt.Printf("removed the kept backup %s (the restored folder is newer)\n", r.Old)
 		}
 	}
+	finishUndo(r)
+	return nil
+}
+
+func removeUndone(dst string) {
+	if err := os.RemoveAll(dst); err != nil {
+		fmt.Printf("warning: %s was not fully removed: %v\n", dst, err)
+	}
+}
+
+// finishUndo restores the registry and marks the record undone. It is safe to run twice (used by recovery).
+func finishUndo(r *record) {
 	for _, w := range regRestore(r) {
 		fmt.Println("warning: could not restore registry (run as admin):", w)
 	}
 	r.set(stUndone)
 	fmt.Printf("undone. %s is a normal folder again\n", r.Src)
-	return nil
 }
+
+var jobLimits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION // package level: its address goes through a uintptr
+
+// killChildrenOnExit puts this process in a job that Windows closes when the process ends, also after
+// a kill. Else robocopy goes on alone and writes to the folder that recovery repairs. The job handle
+// stays open on purpose: closing it ends this process.
+var killChildrenOnExit = sync.OnceValue(func() error {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return err
+	}
+	info := &jobLimits
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(info)), uint32(unsafe.Sizeof(*info))); err != nil {
+		return err
+	}
+	return windows.AssignProcessToJobObject(job, windows.CurrentProcess())
+})
 
 // systemPath refuses p when it is under %WINDIR% or WindowsApps (roots resolved the same way).
 func systemPath(p string) error {

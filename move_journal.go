@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -44,7 +47,17 @@ type record struct {
 	// Retired (CV-MOVE-23) is the reason doctor --resolve retired a done record. The state is then
 	// "undone", so a binary that predates "retired" also reads the record as final and leaves it alone.
 	Retired string `json:"retired,omitempty"`
+	// Undo (CV-MOVE-25) is the step of a running undo: undoUndoing or undoRestored. The state is then
+	// "linked". A binary that predates this field relinks nothing and deletes nothing for such a record,
+	// but it would delete Dst for an unknown state.
+	Undo string `json:"undo,omitempty"`
 }
+
+// Steps of an undo. They tell which tree is the real copy.
+const (
+	undoUndoing  = "undoing"  // saved before the junction is removed: Dst is the real copy, Src may be partial
+	undoRestored = "restored" // saved after the verified copy back (other drive only): Src is the real copy, Dst may be partial
+)
 
 // stRetired is the state shown for a record with Retired set. The journal stores it as undone.
 const stRetired = "retired"
@@ -53,10 +66,13 @@ func (r *record) final() bool {
 	return r.State == stDone || r.State == stUndone || r.State == stRolledBack
 }
 
-// status is the state to show: "retired" for a retired record, else State.
+// status is the state to show: "retired" for a retired record, the undo step for a running undo, else State.
 func (r *record) status() string {
 	if r.Retired != "" {
 		return stRetired
+	}
+	if r.Undo != "" {
+		return r.Undo
 	}
 	return r.State
 }
@@ -216,11 +232,39 @@ func (r *record) save() error {
 // the move itself must not stop half way.
 func (r *record) set(state string) {
 	crashAt("before-" + state) // test hook, see move_testhook.go
-	r.State = state
+	r.State, r.Undo = state, ""
 	if err := r.save(); err != nil {
 		fmt.Println("warning: could not write journal:", err)
 	}
 	crashAt("after-" + state)
+}
+
+// setUndo saves an undo step. Unlike set it returns the error: undo must not delete anything
+// that the journal does not cover.
+func (r *record) setUndo(step string) error {
+	crashAt("before-" + step)
+	r.State, r.Undo, r.PID = stLinked, step, os.Getpid()
+	err := r.save()
+	crashAt("after-" + step)
+	return err
+}
+
+// newestFor returns the record that undo and doctor --resolve act on: the newest one for src that is
+// done. A newer unfinished record for src is an error, its folders are in an unknown state.
+func newestFor(rs []record, src string) (*record, error) {
+	var r *record
+	for i := range rs {
+		if strings.EqualFold(rs[i].Src, src) && (rs[i].State == stDone || !rs[i].final()) {
+			r = &rs[i]
+		}
+	}
+	if r == nil {
+		return nil, fmt.Errorf("no finished move recorded for %s", src)
+	}
+	if r.State != stDone {
+		return nil, fmt.Errorf("%s has an unfinished record (state %s); nothing was changed, run cleanvibe undo to repair it", r.Src, r.status())
+	}
+	return r, nil
 }
 
 func newRecord(src, dst string, same bool) *record {
@@ -290,6 +334,145 @@ func rollback(r *record) error {
 	return nil
 }
 
+// recoverUndo repairs an undo that stopped half way. A tree is deleted only when the other tree
+// provably holds all of its content. When the disk does not match the step, it deletes nothing.
+func recoverUndo(r *record) error {
+	if !driveOnline(r.Dst) {
+		return fmt.Errorf("the drive of %s is offline; reconnect it, then run cleanvibe undo", r.Dst)
+	}
+	src, dst := plainDir(r.Src), plainDir(r.Dst)
+	switch {
+	case src && !isEmptyDir(r.Src) && !exists(r.Dst) && (r.Undo == undoRestored || r.Same):
+		// Same drive: the rename is done. Other drive: Dst was removed after the verified copy back.
+	case r.Undo == undoRestored && src && dst:
+		if err := holdsAll(r.Src, r.Dst, false); err != nil {
+			return fmt.Errorf("%w; copy what you need from %s to %s, remove %s by hand, then run cleanvibe undo", err, r.Dst, r.Src, r.Dst)
+		}
+		removeUndone(r.Dst)
+	case r.Undo == undoUndoing && dst && junctionTo(r.Src, r.Dst):
+		r.set(stDone)
+		return nil
+	case r.Undo == undoUndoing && dst && (!exists(r.Src) || src && (!r.Same || isEmptyDir(r.Src))):
+		if src {
+			if err := holdsAll(r.Dst, r.Src, true); err != nil {
+				return fmt.Errorf("%w; %s is the full copy and %s is a partial one that changed after the crash; save what you need from %s, remove it by hand, then run cleanvibe undo",
+					err, r.Dst, r.Src, r.Src)
+			}
+			if err := os.RemoveAll(r.Src); err != nil {
+				return fmt.Errorf("cannot remove the partial copy %s (%s is the full copy): %w", r.Src, r.Dst, err)
+			}
+		}
+		if err := mkJunction(r.Src, r.Dst); err != nil {
+			return fmt.Errorf("cannot restore the junction to the full copy %s: %w", r.Dst, err)
+		}
+		r.set(stDone)
+		fmt.Printf("  %s is a junction to %s again, the undo did not finish; run it again\n", r.Src, r.Dst)
+		return nil
+	default:
+		return fmt.Errorf("the folders do not match step %q: %s is %s, %s is %s; the full copy belongs at %s; fix the folders by hand, then run cleanvibe undo",
+			r.Undo, r.Src, kindOf(r.Src), r.Dst, kindOf(r.Dst), map[bool]string{true: r.Src, false: r.Dst}[r.Undo == undoRestored])
+	}
+	if r.Old != "" && exists(r.Old) { // recovery cannot prove that Src covers the older backup
+		fmt.Printf("  backup %s stays, remove it by hand if you do not need it\n", r.Old)
+	}
+	finishUndo(r)
+	return nil
+}
+
+func plainDir(p string) bool {
+	st, err := os.Lstat(p)
+	return err == nil && st.IsDir() && !isJunction(p)
+}
+
+func kindOf(p string) string {
+	switch {
+	case isJunction(p):
+		return "a link"
+	case !exists(p):
+		return "missing"
+	case isEmptyDir(p):
+		return "an empty folder"
+	}
+	return "present"
+}
+
+// holdsAll returns nil when no content of tree b is lost if b is deleted and tree a stays.
+// bPartial: b is an interrupted copy of a, so a file of b may be a half-written one.
+// Otherwise a is the copy in use, so a file of a may differ when it is newer and not half-written.
+func holdsAll(a, b string, bPartial bool) error {
+	ta, err := listTree(a)
+	if err != nil {
+		return err
+	}
+	tb, err := listTree(b)
+	if err != nil {
+		return err
+	}
+	for rel, eb := range tb {
+		ea, ok := ta[rel]
+		pa, pb := filepath.Join(a, rel), filepath.Join(b, rel)
+		if !ok || (ea.size < 0) != (eb.size < 0) {
+			return fmt.Errorf("%s has no match in %s", pb, a)
+		}
+		if eb.size < 0 || bPartial && ea == eb {
+			continue
+		}
+		part, whole := pa, pb
+		if bPartial {
+			part, whole = pb, pa
+		}
+		equal, partial, err := compareFile(part, whole)
+		if err != nil {
+			return err
+		}
+		if !equal && (bPartial && !partial || !bPartial && (partial || ea.mtime <= eb.mtime)) {
+			return fmt.Errorf("%s differs from %s", pb, pa)
+		}
+	}
+	return nil
+}
+
+// compareFile compares the content of two files. partial means that p can be an interrupted copy of
+// whole: not longer, and each byte is equal or zero. Robocopy sets the full size first, so size and
+// time do not show an interrupted file (measured: full size, current time, zeros in the rest).
+func compareFile(p, whole string) (equal, partial bool, err error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return false, false, err
+	}
+	defer f.Close()
+	g, err := os.Open(whole)
+	if err != nil {
+		return false, false, err
+	}
+	defer g.Close()
+	equal = true
+	x, y := make([]byte, 1<<20), make([]byte, 1<<20)
+	for {
+		n, ex := io.ReadFull(f, x)
+		m, ey := io.ReadFull(g, y)
+		for _, e := range []error{ex, ey} {
+			if e != nil && e != io.EOF && e != io.ErrUnexpectedEOF {
+				return false, false, e
+			}
+		}
+		if n > m {
+			return false, false, nil
+		}
+		if n != m || !bytes.Equal(x[:n], y[:m]) {
+			equal = false
+			for i, c := range x[:n] {
+				if c != 0 && c != y[i] {
+					return false, false, nil
+				}
+			}
+		}
+		if ex != nil { // end of p
+			return equal, true, nil
+		}
+	}
+}
+
 // recoverMoves repairs records left unfinished by a crash. Records of a live process are skipped.
 func recoverMoves() error {
 	unlock, err := acquireLock()
@@ -306,7 +489,13 @@ func recoverMoves() error {
 		if r.final() || (r.PID != os.Getpid() && pidAlive(r.PID)) {
 			continue
 		}
-		fmt.Printf("recovering unfinished move %s (%s)\n", r.Src, r.State)
+		fmt.Printf("recovering unfinished move %s (%s)\n", r.Src, r.status())
+		if r.Undo != "" {
+			if err := recoverUndo(r); err != nil {
+				fmt.Println("  could not recover:", err)
+			}
+			continue
+		}
 		// The junction may exist before "linked" was saved (crash in between). Finish when it points at a
 		// complete target. The copy is verified from "renamed" on; a same-volume rename is whole at once.
 		if isJunction(r.Src) && junctionTo(r.Src, r.Dst) && (r.State == stLinked || r.State == stRenamed || (r.Same && r.State == stCopying)) {
