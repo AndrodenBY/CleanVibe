@@ -1,7 +1,9 @@
 # Cold-cache scan benchmark (CV-SCAN-4, known problem G3).
-# Puts the benchmark fixture on its own fixed-size VHDX. Each round attaches the VHDX, runs the
-# benchmark once (-benchtime 1x), and detaches it. A detach drops the file cache of that volume,
-# so every round reads the disk cold. The VHDX stays in %TEMP% for the next call (-Fresh rebuilds it).
+# Puts the benchmark fixture on its own fixed-size VHDX. For each round and each leaf benchmark it
+# attaches the VHDX, runs that one leaf once (-benchtime 1x), and detaches it. A detach drops the
+# file cache of that volume, so every leaf starts cold. One leaf per attach, because the leaves of
+# one benchmark read the same tree: the second leaf would read it warm.
+# The VHDX stays in %TEMP% for the next call (-Fresh rebuilds it).
 #
 # Usage: scripts/bench_cold.ps1 [-Rounds 5] [-Bench 'BenchmarkScan_'] [-Binary path\to\x.test.exe]
 #                                [-SizeMB 8192] [-DevDrive] [-Fresh]
@@ -15,7 +17,10 @@
 #
 # The benchmark reads the fixture root from env var CLEANVIBE_BENCH_ROOT (here: <drive>\cleanvibe-bench-v1).
 # It must build the fixture there if it is missing, and reuse it if it is there.
-# Round 0 is a warm-up that builds the fixture. Its numbers are not cold and are not printed.
+# The script also sets CLEANVIBE_BENCH_COLD=1 in the cold rounds. A benchmark that reads the tree
+# before its timed op (a counted check op, a reference result) must skip that read when it is set,
+# else the timed op reads a warm cache.
+# Round 0 is a warm-up that builds the fixture and lists the leaves. Its numbers are not printed.
 # Needs admin (VHDX attach and format). Exit codes: 0 pass, 1 fail, 2 not elevated.
 param([int]$Rounds = 5, [string]$Bench = 'BenchmarkScan_', [string]$Binary, [int]$SizeMB = 8192,
     [switch]$DevDrive, [switch]$Fresh)
@@ -42,6 +47,8 @@ function Invoke-DiskPart($lines) { # copied from twovol.ps1
 
 # Attach the VHDX and return its drive ("X:"). Gives the data partition a letter if it has none.
 function Mount-Bench {
+    # A killed run leaves the VHDX attached (and its cache warm): detach it first.
+    if ((Get-DiskImage -ImagePath $vhdx -StorageType VHDX).Attached) { Dismount-Bench }
     $disk = Mount-DiskImage -ImagePath $vhdx -StorageType VHDX -PassThru | Get-Disk
     $part = $disk | Get-Partition | Where-Object { $_.Type -eq 'Basic' -or $_.Type -eq 'IFS' } | Select-Object -First 1
     if (-not $part.DriveLetter -or $part.DriveLetter -eq [char]0) {
@@ -54,25 +61,33 @@ function Mount-Bench {
 function Dismount-Bench { Dismount-DiskImage -ImagePath $vhdx -StorageType VHDX | Out-Null }
 
 function Get-DefenderMode($drive) {
-    $mode = if ($DevDrive) { 'Dev Drive (ReFS): Defender performance mode (async scan)' } else { 'NTFS: Defender real-time scan (sync)' }
+    $mode = if ($DevDrive) { 'Dev Drive (ReFS): Defender async scan only if PerformanceModeStatus=0' } else { 'NTFS: Defender real-time scan (sync)' }
     $ErrorActionPreference = 'Continue'
     if ($DevDrive) {
         $q = (fsutil devdrv query $drive 2>&1 | Out-String).Trim() -replace '\s+', ' '
         $mode += " | fsutil devdrv query: $q"
     }
-    try { $mode += " | PerformanceModeStatus=$((Get-MpComputerStatus).PerformanceModeStatus)" } catch { }
+    # Set-MpPreference doc: 0 = performance mode enabled (default), 1 = disabled. With 1 a Dev Drive
+    # gets the same sync scan as NTFS.
+    try { $p = (Get-MpPreference).PerformanceModeStatus; $mode += " | PerformanceModeStatus=$p ($(if ($p -eq 0) { 'enabled' } else { 'disabled' }))" } catch { }
     try { $mode += " | RealTimeProtectionEnabled=$((Get-MpComputerStatus).RealTimeProtectionEnabled)" } catch { }
     $mode
 }
 
-function Invoke-Bench($drive) {
+function Invoke-Bench($drive, $regex) {
     $ErrorActionPreference = 'Continue' # PS 5.1: a native stderr line under 2>&1 must not throw
     $env:CLEANVIBE_BENCH_ROOT = "$drive\cleanvibe-bench-v1"
-    $out = & $Binary '-test.run' '^$' '-test.bench' $Bench '-test.benchtime' '1x' '-test.count' '1' '-test.benchmem' 2>&1 | Out-String
+    $out = & $Binary '-test.run' '^$' '-test.bench' $regex '-test.benchtime' '1x' '-test.count' '1' '-test.benchmem' 2>&1 | Out-String
     if ($LASTEXITCODE) { throw "benchmark failed (exit $LASTEXITCODE):`n$out" }
     $lines = @($out -split "`r?`n" | Where-Object { $_ -match '^Benchmark' })
-    if (-not $lines) { throw "no benchmark matched '$Bench':`n$out" }
+    if (-not $lines) { throw "no benchmark matched '$regex':`n$out" }
     $lines
+}
+
+# "BenchmarkScan_Detect/bareWalkDir-16  1  123 ns/op" -> regex that matches only that leaf.
+function Get-LeafRegex($line) {
+    $name = ($line -split '\s+')[0] -replace '-\d+$', ''
+    (($name -split '/') | ForEach-Object { '^' + [regex]::Escape($_) + '$' }) -join '/'
 }
 
 $code = 1
@@ -112,21 +127,25 @@ try {
     Write-Host "bench_cold: volume $drive, fixture root $drive\cleanvibe-bench-v1"
     Write-Host "bench_cold: mode: $mode"
     Write-Host 'bench_cold: round 0 (warm-up, builds the fixture if missing)'
-    Invoke-Bench $drive | Out-Null
+    $leaves = @(Invoke-Bench $drive $Bench | ForEach-Object { Get-LeafRegex $_ })
     Dismount-Bench; $mounted = $false
+    Write-Host "bench_cold: $($leaves.Count) leaves x $Rounds rounds, one attach each"
 
+    $env:CLEANVIBE_BENCH_COLD = '1'
     $all = @()
     for ($r = 1; $r -le $Rounds; $r++) {
-        $drive = Mount-Bench; $mounted = $true
-        try { $lines = Invoke-Bench $drive } finally { Dismount-Bench; $mounted = $false }
-        foreach ($l in $lines) { Write-Host "round $r [$kind] $l"; $all += "$r`t$l" }
+        foreach ($leaf in $leaves) {
+            $drive = Mount-Bench; $mounted = $true
+            try { $lines = Invoke-Bench $drive $leaf } finally { Dismount-Bench; $mounted = $false }
+            foreach ($l in $lines) { Write-Host "round $r [$kind] $l"; $all += "$r`t$l" }
+        }
     }
 
     Write-Host ''
     Write-Host "bench_cold: summary, $Rounds cold rounds, mode: $mode"
     Write-Host "bench_cold: bench=$Bench binary=$Binary vhdx=$vhdx"
     # One line per benchmark: ns/op of every round, then the median.
-    $all | ForEach-Object { $f = $_ -split "`t"; $c = $f[1] -split '\s+'; [pscustomobject]@{ Name = $c[0]; Ns = [double]$c[2] } } |
+    $all | ForEach-Object { $f = $_ -split "`t", 2; $c = $f[1] -split '\s+'; [pscustomobject]@{ Name = $c[0]; Ns = [double]$c[2] } } |
         Group-Object Name | ForEach-Object {
             $ns = @($_.Group.Ns | Sort-Object)
             $median = $ns[[int][math]::Floor(($ns.Count - 1) / 2)]
@@ -138,6 +157,6 @@ try {
     $code = 1
 } finally {
     if ($mounted) { try { Dismount-Bench } catch { Write-Host "bench_cold: detach: $_" } }
-    Remove-Item Env:CLEANVIBE_BENCH_ROOT -ErrorAction SilentlyContinue
+    Remove-Item Env:CLEANVIBE_BENCH_ROOT, Env:CLEANVIBE_BENCH_COLD -ErrorAction SilentlyContinue
 }
 exit $code

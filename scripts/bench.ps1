@@ -281,9 +281,13 @@ if (-not $bs) {
     Write-Host 'benchstat not found. Install it: go install golang.org/x/perf/cmd/benchstat@latest'
     Write-Host "Then run: cd '$outDir'; benchstat $($files -join ' ')"
 } else {
-    Push-Location $outDir
-    try { $table = & $bs @files 2>&1 | Out-String } finally { Pop-Location }
-    Set-Content -Path (Join-Path $outDir 'benchstat.txt') -Value ($metaText + "`r`n`r`n" + $table) -Encoding Ascii
+    # benchstat prints UTF-8 box characters: capture the raw bytes, not PowerShell's decoded text.
+    $tmp = Join-Path $outDir 'benchstat.tmp'
+    $p = Start-Process -FilePath $bs -ArgumentList ($files -join ' ') -WorkingDirectory $outDir -NoNewWindow -Wait -PassThru -RedirectStandardOutput $tmp
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $table = $utf8.GetString([IO.File]::ReadAllBytes($tmp)); Remove-Item $tmp
+    [IO.File]::WriteAllText((Join-Path $outDir 'benchstat.txt'), $metaText + "`r`n`r`n" + $table, $utf8)
+    if ($p.ExitCode -ne 0) { Write-Warning "benchstat exit $($p.ExitCode)" }
     Write-Host ''
     Write-Host $table
 }

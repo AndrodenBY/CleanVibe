@@ -58,20 +58,23 @@ working folder see the right version.
 
 ## Read benchstat
 
-Example (the numbers show the format only):
+Example: an A/A run (`-Base HEAD`, the same code on both sides) while four other sessions
+loaded the machine:
 
 ```
-         | base.txt |              new.txt               |
-         |  sec/op  |   sec/op     vs base               |
-Denied-4   325.1n 5%   361.1n 8%  +11.07% (p=0.026 n=6)
+         |   base.txt   |            new.txt            |
+         |    sec/op    |    sec/op     vs base         |
+Denied-4   325.5n ± 11%   380.0n ± 20%  ~ (p=0.132 n=6)
 ```
 
-- `325.1n 5%`: the median and the spread (95% confidence interval as a percent of the median).
-  A spread above about 5% means the run was noisy. Run again with a larger `-Count`.
-- `+11.07%`: the change of the median, new against base. A minus sign is faster for sec/op,
-  B/op and allocs/op.
-- `p=0.026`: the chance that a difference this large comes from noise alone. benchstat prints
-  `~` in place of a percent when p is above 0.05. Then the change is not proven.
+- `325.5n ± 11%`: the median and the spread (95% confidence interval as a percent of the
+  median). A spread above about 5% means the run was noisy. Run again on a quiet machine or
+  with a larger `-Count`.
+- `~`: no proven difference. Here the medians differ by 17% with the same code: that is noise.
+  When the difference is proven, benchstat prints the change of the median, for example
+  `-11.07%`. A minus sign is faster for sec/op, B/op and allocs/op.
+- `p=0.132`: the chance that a difference this large comes from noise alone. benchstat prints
+  `~` when p is above 0.05.
 - `n=6`: samples used for each side. benchstat can drop outliers.
 - The `-4` suffix is GOMAXPROCS. Base and new always get the same value in one run.
 
