@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -173,7 +172,12 @@ func TestClean_OnRebootHardening(t *testing.T) {
 		_, q := fakeLockFns(t)
 		p := lockedFile(t, 5)
 		old := finalPathFn
-		finalPathFn = func(s string) (string, error) { return filepath.Join(filepath.Dir(s), "REAL.log"), nil }
+		finalPathFn = func(s string) (string, error) {
+			if s != p { // the profile root keeps its own name
+				return old(s)
+			}
+			return filepath.Join(filepath.Dir(s), "REAL.log"), nil
+		}
 		t.Cleanup(func() { finalPathFn = old })
 		lockedEat(t, p, clOpts{OnReboot: true})
 		if len(*q) != 1 || filepath.Base((*q)[0]) != "REAL.log" {
@@ -233,26 +237,7 @@ func TestClean_OnRebootHardening(t *testing.T) {
 			t.Errorf("%+v %v", st, *q)
 		}
 	})
-	t.Run("AC6 real DACL: Users may delete children is unsafe, owner-only is safe", func(t *testing.T) {
-		icacls := func(dir string, args ...string) {
-			t.Helper()
-			if out, err := exec.Command("icacls", append([]string{dir}, args...)...).CombinedOutput(); err != nil {
-				t.Fatalf("icacls: %v %s", err, out)
-			}
-		}
-		safe, open := t.TempDir(), t.TempDir()
-		icacls(safe, "/inheritance:r", "/grant:r", os.Getenv("USERNAME")+":(F)")
-		icacls(open, "/grant", "*S-1-5-32-545:(DC)")
-		if bad, err := clNonAdminCanSwap(safe); err != nil || bad {
-			t.Errorf("owner-only: bad=%v err=%v", bad, err)
-		}
-		if bad, err := clNonAdminCanSwap(open); err != nil || !bad {
-			t.Errorf("users delete-child: bad=%v err=%v", bad, err)
-		}
-		if _, err := clNonAdminCanSwap(filepath.Join(safe, "missing")); err == nil {
-			t.Error("missing folder: want error")
-		}
-	})
+	// The real permission check is tested in clean_reboot_acl_test.go (CV-CLEAN-22).
 }
 
 func TestClean_ReclaimOnlyLogs(t *testing.T) {

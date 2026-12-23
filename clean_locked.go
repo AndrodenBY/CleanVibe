@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -92,13 +93,37 @@ func clRebootTarget(p string, fi fs.FileInfo) (string, error) {
 	return fp, nil
 }
 
-// clNonAdminCanSwap: true when folder d grants Everyone, Users or Authenticated Users a right that
-// can rename or delete it or its children (delete, delete child, write DACL/owner, generic write/all).
-// A DACL that cannot be read is an error: the caller refuses.
+// clNonAdminCanSwap: true when an account other than SYSTEM, Administrators or TrustedInstaller owns
+// folder d, or has a right that can rename or delete it or its children (see clSDCanSwap).
+// An owner or DACL that cannot be read is an error: the caller refuses.
 func clNonAdminCanSwap(d string) (bool, error) {
-	sd, err := windows.GetNamedSecurityInfo(d, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	sd, err := windows.GetNamedSecurityInfo(d, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, err
+	}
+	return clSDCanSwap(sd)
+}
+
+// clTrustedSID: true for the accounts that already control the whole PC.
+func clTrustedSID(sid *windows.SID) bool {
+	switch sid.String() {
+	case "S-1-5-18", // SYSTEM
+		"S-1-5-32-544", // Administrators
+		"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464": // TrustedInstaller
+		return true
+	}
+	return false
+}
+
+// clSDCanSwap is the check of clNonAdminCanSwap on a security descriptor. The owner counts, because an
+// owner can always change the DACL. Deny entries are ignored: that can only refuse more.
+func clSDCanSwap(sd *windows.SECURITY_DESCRIPTOR) (bool, error) {
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return false, err
+	}
+	if owner == nil || !clTrustedSID(owner) {
+		return true, nil
 	}
 	dacl, _, err := sd.DACL()
 	if err != nil {
@@ -107,12 +132,6 @@ func clNonAdminCanSwap(d string) (bool, error) {
 	if dacl == nil {
 		return true, nil // no DACL: everyone has full access
 	}
-	var sids []*windows.SID
-	for _, t := range []windows.WELL_KNOWN_SID_TYPE{windows.WinWorldSid, windows.WinBuiltinUsersSid, windows.WinAuthenticatedUserSid} {
-		if s, err := windows.CreateWellKnownSid(t); err == nil {
-			sids = append(sids, s)
-		}
-	}
 	// DELETE_CHILD, DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE, GENERIC_ALL
 	const swap = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
 	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
@@ -120,14 +139,17 @@ func clNonAdminCanSwap(d string) (bool, error) {
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
 			return false, err
 		}
-		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&swap == 0 {
+		if ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 {
 			continue
 		}
-		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		for _, w := range sids {
-			if sid.Equals(w) {
+		switch ace.Header.AceType {
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			if ace.Mask&swap != 0 && !clTrustedSID((*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
 				return true, nil
 			}
+		case windows.ACCESS_DENIED_ACE_TYPE, 0x6, 0xA, 0xC: // deny: plain, object, callback, callback object
+		default:
+			return false, fmt.Errorf("unknown permission entry type %d", ace.Header.AceType)
 		}
 	}
 	return false, nil
