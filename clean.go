@@ -209,7 +209,7 @@ func clDetectItems(known []string, keep []string) []*clItem {
 	}
 	var found []*clItem
 	seen := map[string]bool{}
-	for _, root := range []string{os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
+	for ri, root := range []string{os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
 		if root == "" {
 			continue
 		}
@@ -221,7 +221,14 @@ func clDetectItems(known []string, keep []string) []*clItem {
 		ents, _ := os.ReadDir(root) // ignored: like WalkDir, an unreadable root gives nothing
 		base := strings.Count(root, `\`)
 		lists := make([][]string, len(ents))
-		pool(len(ents), func(i int) { lists[i] = walk(filepath.Join(root, ents[i].Name()), base) })
+		pool(len(ents), func(i int) {
+			// CV-CLEAN-21: Go keeps found fuzz inputs in %LOCALAPPDATA%\go-build\fuzz\<import path>, and a
+			// package may be named cache or logs. The rule go-build-cache covers the part that is a cache.
+			if ri == 0 && strings.EqualFold(ents[i].Name(), "go-build") {
+				return
+			}
+			lists[i] = walk(filepath.Join(root, ents[i].Name()), base)
+		})
 		for _, list := range lists {
 			for _, p := range list {
 				k := strings.ToLower(p)
