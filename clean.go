@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -46,9 +47,16 @@ var clWalksMu sync.Mutex // clDetectItems measures in a pool
 
 // scanItems builds items from rules and, when detected is true, the name-based search.
 // Every path is walked once in dry mode: that gives size and file count.
-func clScanItems(rules []clRule, detected bool, keep []string) []*clItem {
+// others are rules left out by --only or --skip: they are not measured, but their folders stay theirs, so the
+// Chromium rule and the detected search never take them over (and lose the running-app or age check of the rule).
+func clScanItems(rules []clRule, detected bool, keep []string, others ...clRule) []*clItem {
 	var items []*clItem
 	var all []string
+	if detected || slices.ContainsFunc(rules, func(r clRule) bool { return r.Chromium }) {
+		for _, r := range others {
+			all = append(all, clUnits(r)...)
+		}
+	}
 	for _, r := range rules {
 		if r.Chromium { // one item per verified app, so the running check is per app
 			for _, a := range clChromiumApps(r) {
@@ -282,11 +290,48 @@ type clReport struct {
 	NotIncluded int `json:"not_included,omitempty"`
 }
 
-type clFlagSet struct{ yes, all, json, verbose, recycle, reclaim, onReboot bool }
+type clFlagSet struct {
+	yes, all, json, verbose, recycle, reclaim, onReboot bool
+	only, skip                                          string // comma-separated rule ids, "" = flag not given
+}
+
+// clDetectedID is the id that stands for all detected folders in --only and --skip.
+const clDetectedID = "detected"
+
+// picks tells if --only and --skip leave the rule id in the run. --skip is applied after --only.
+func (f clFlagSet) picks(id string) bool {
+	return (f.only == "" || slices.Contains(strings.Split(f.only, ","), id)) && !slices.Contains(strings.Split(f.skip, ","), id)
+}
+
+// checkIDs refuses an id in --only or --skip that is no rule.
+func (f clFlagSet) checkIDs(rules []clRule) error {
+	for _, x := range [][2]string{{"--only", f.only}, {"--skip", f.skip}} {
+		for _, id := range strings.Split(x[1], ",") {
+			if id != "" && id != clDetectedID && !slices.ContainsFunc(rules, func(r clRule) bool { return r.ID == id }) {
+				return fmt.Errorf("%s: unknown rule id %q (\"cleanvibe rules\" lists the ids)", x[0], id)
+			}
+		}
+	}
+	return nil
+}
 
 func clFlags(args []string) (f clFlagSet, err error) {
-	for _, a := range args {
-		switch a {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; a {
+		case "--only", "--skip":
+			if i++; i == len(args) || strings.HasPrefix(args[i], "--") {
+				return f, fmt.Errorf("%s needs one or more rule ids, separated by commas", a)
+			}
+			dst := &f.only
+			if a == "--skip" {
+				dst = &f.skip
+			}
+			for _, id := range strings.Split(args[i], ",") {
+				if id = strings.TrimSpace(id); id == "" {
+					return f, fmt.Errorf("%s: empty rule id in %q", a, args[i])
+				}
+				*dst = strings.TrimPrefix(*dst+","+id, ",")
+			}
 		case "--yes":
 			f.yes = true
 		case "--all":
@@ -421,14 +466,12 @@ func cleanCmd(args []string) error {
 	if err == nil && f.recycle && !f.all {
 		err = fmt.Errorf("--recycle applies only to detected folders (add --all, or omit --recycle because built-in rules always delete permanently)")
 	}
+	if err == nil && f.recycle && !f.picks(clDetectedID) {
+		err = fmt.Errorf("--recycle applies only to detected folders, and --only or --skip leaves them out (built-in rules always delete permanently)")
+	}
 	if err != nil {
 		clUsage(err)
 	}
-	unlock, err := lockIf(f.yes)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	rules, warn, err := clLoadRules()
 	if err != nil {
 		return err
@@ -436,6 +479,14 @@ func cleanCmd(args []string) error {
 	if warn != nil {
 		fmt.Fprintln(os.Stderr, "warning:", warn)
 	}
+	if err := f.checkIDs(rules); err != nil {
+		clUsage(err)
+	}
+	unlock, err := lockIf(f.yes)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return clCleanWith(os.Stdout, f, rules, clEnvNow())
 }
 
@@ -444,16 +495,29 @@ func clCleanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 	if err := clNeedAdmin(f, env); err != nil {
 		return err
 	}
-	var use []clRule
+	var use, others []clRule
+	var refused []*clItem // named in --only, but not safe
+	refuse := func(id, name, kind string) {
+		refused = append(refused, &clItem{ID: id, Name: name, Kind: kind, Paths: []string{}, Skip: "not safe, needs --all"})
+	}
 	notIncl := 0
 	for _, r := range rules {
-		if r.Safe || f.all {
+		switch {
+		case !f.picks(r.ID):
+			others = append(others, r)
+		case r.Safe || f.all:
 			use = append(use, r)
-		} else {
+		case f.only != "":
+			others = append(others, r)
+			refuse(r.ID, r.Name, "unsafe")
+		default:
 			notIncl++
 		}
 	}
-	items := clScanItems(use, f.all, env.Keep)
+	if f.only != "" && !f.all && f.picks(clDetectedID) {
+		refuse(clDetectedID, "Detected folders", "detected")
+	}
+	items := append(clScanItems(use, f.all && f.picks(clDetectedID), env.Keep, others...), refused...)
 	clPlan(items, env)
 	rep := clExecute(items, f, env)
 	if !f.all {
@@ -487,7 +551,7 @@ func scanCmd(args []string) error {
 	f, err := clFlags(args)
 	if err != nil || f.yes || f.all || f.verbose || f.recycle || f.reclaim || f.onReboot {
 		if err == nil {
-			err = fmt.Errorf("scan accepts only --json")
+			err = fmt.Errorf("scan accepts only --json, --only and --skip")
 		}
 		clUsage(err)
 	}
@@ -498,11 +562,22 @@ func scanCmd(args []string) error {
 	if warn != nil {
 		fmt.Fprintln(os.Stderr, "warning:", warn)
 	}
+	if err := f.checkIDs(rules); err != nil {
+		clUsage(err)
+	}
 	return clScanWith(os.Stdout, f, rules, clEnvNow())
 }
 
 func clScanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
-	items := clScanItems(rules, true, env.Keep)
+	var use, others []clRule
+	for _, r := range rules {
+		if f.picks(r.ID) {
+			use = append(use, r)
+		} else {
+			others = append(others, r)
+		}
+	}
+	items := clScanItems(use, f.picks(clDetectedID), env.Keep, others...)
 	clPlan(items, env)
 	clSetOwners(items)
 	if items == nil {
