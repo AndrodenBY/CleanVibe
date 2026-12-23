@@ -157,6 +157,9 @@ func moveCtx(ctx context.Context, src, dst string) error {
 		}
 		return moveSame(rec)
 	}
+	if err := noLeftover(src); err != nil {
+		return err
+	}
 	size := dirSize(src)
 	if linked, extra, unknown := hardLinks(src); linked > 0 || unknown > 0 {
 		if linked > 0 {
@@ -285,6 +288,9 @@ func moveDryRun(src, dst string) error {
 		fmt.Printf("planned steps:\n  1. journal record\n  2. rename %s -> %s\n  3. junction %s -> %s\n  4. %s\n", src, dst, src, dst, reg)
 		return nil
 	}
+	if err := noLeftover(src); err != nil {
+		return err
+	}
 	size := dirSize(src)
 	linked, extra, unknown := hardLinks(src)
 	fmt.Printf("hard-link extra: %s (%d hard-linked files", human(extra), linked)
@@ -305,6 +311,15 @@ func moveDryRun(src, dst string) error {
 	fmt.Println("mode: copy (different drive)")
 	fmt.Printf("planned steps:\n  [1/4] journal record, rename probe of %s\n  [2/4] copy %s -> %s and verify\n  [3/4] rename %s -> %s, junction %s -> %s\n  [4/4] %s, %s\n",
 		src, src, dst, src, old, src, dst, reg, cleanup)
+	return nil
+}
+
+// noLeftover refuses a copy move when the name of its backup folder is taken (CV-MOVE-27).
+// The rename after the copy would fail and look like "app is in use".
+func noLeftover(src string) error {
+	if old := src + ".cleanvibe-old"; exists(old) {
+		return fmt.Errorf("%s already exists (a backup of an earlier move?); check it, then rename or remove it and retry; nothing was changed", old)
+	}
 	return nil
 }
 
@@ -415,11 +430,14 @@ func undoMoveCtx(ctx context.Context, path string) error {
 	if !exists(r.Dst) {
 		return fmt.Errorf("target %s is missing, cannot undo", r.Dst)
 	}
+	if err := checkJunction(r); err != nil {
+		return err
+	}
 	if err := checkNotRunning(r.Dst); err != nil {
 		return err
 	}
-	if !r.Same {
-		if err := checkSpace(r.Src, dirSize(r.Dst)); err != nil {
+	if !r.Same { // r.Src is still a junction to the target drive: measure its parent
+		if err := checkSpace(filepath.Dir(r.Src), dirSize(r.Dst)); err != nil {
 			return err
 		}
 	}
@@ -468,6 +486,27 @@ func undoMoveCtx(ctx context.Context, path string) error {
 		}
 	}
 	finishUndo(r)
+	return nil
+}
+
+// checkJunction refuses an undo when the junction does not lead to the recorded target: the copy there
+// may be stale (CV-MOVE-27). Another spelling of the same folder is accepted.
+func checkJunction(r *record) error {
+	if junctionTo(r.Src, r.Dst) {
+		return nil
+	}
+	t, ok := readJunction(r.Src)
+	if !ok {
+		return fmt.Errorf("cannot read where the link %s points (recorded target: %s); nothing was changed", r.Src, r.Dst)
+	}
+	got, gerr := finalPathFn(`\\?\` + t) // the prefix also opens a target without a drive letter (Volume{...})
+	want, werr := finalPathFn(r.Dst)
+	if err := errors.Join(gerr, werr); err != nil {
+		return fmt.Errorf("%s points to %s, cannot compare that with the recorded target %s; nothing was changed: %w", r.Src, t, r.Dst, err)
+	}
+	if !strings.EqualFold(got, want) {
+		return fmt.Errorf("%s points to %s, not to the recorded target %s: refusing to restore a copy that may be old; nothing was changed, run cleanvibe doctor", r.Src, t, r.Dst)
+	}
 	return nil
 }
 
