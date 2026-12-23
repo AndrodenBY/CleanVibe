@@ -20,7 +20,7 @@ type clIssue struct {
 }
 
 var clKnownFields = map[string]bool{"id": true, "name": true, "kind": true, "paths": true, "each": true,
-	"safe": true, "admin": true, "exes": true, "min_age_hours": true}
+	"safe": true, "admin": true, "exes": true, "min_age_hours": true, "chromium": true}
 
 // lineCol turns a byte offset into a 1-based line and column.
 func lineCol(b []byte, off int64) (line, col int) {
@@ -35,7 +35,8 @@ func lineCol(b []byte, off int64) (line, col int) {
 	return
 }
 
-// clCheckRules parses a rules file and lists every problem. Rules come back only when there is no error.
+// clCheckRules parses a rules file and lists every problem. Rules come back only when the loader accepts the file:
+// a path that would empty a protected folder is an error here, but the other paths and rules still run.
 func clCheckRules(b []byte) (rules []clRule, issues []clIssue) {
 	bad := func(f string, a ...any) { issues = append(issues, clIssue{Msg: fmt.Sprintf(f, a...)}) }
 	if t := strings.TrimSpace(string(b)); !strings.HasPrefix(t, "[") {
@@ -99,7 +100,35 @@ func clCheckRules(b []byte) (rules []clRule, issues []clIssue) {
 	if clErrors(issues) == 0 {
 		rules = rs
 	}
+	for i, r := range rs {
+		for _, d := range clEmptiedBy(r) {
+			bad("rule %d (id %q): a path would empty the protected folder %s", i+1, r.ID, d)
+		}
+	}
 	return rules, issues
+}
+
+// clEmptiedBy lists the protected folders that the paths of r would empty. A Chromium rule takes only cache folders.
+func clEmptiedBy(r clRule) (out []string) {
+	if r.Chromium {
+		return nil
+	}
+	subs := r.Each
+	if len(subs) == 0 {
+		subs = []string{""}
+	}
+	for _, p := range r.Paths {
+		base, ok := clExpand(p)
+		if !ok {
+			continue
+		}
+		for _, s := range subs {
+			if d := clEmptied(filepath.Join(base, s)); d != "" {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 func clErrors(is []clIssue) (n int) {

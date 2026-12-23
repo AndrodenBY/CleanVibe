@@ -67,7 +67,9 @@ func clUnits(r clRule) []string {
 		for _, s := range subs {
 			full := filepath.Join(base, s)
 			matches := []string{full}
-			if strings.ContainsAny(full, "*?") {
+			if d := clEmptied(full); d != "" {
+				matches = []string{d} // the protected folder itself: runPath refuses and reports it
+			} else if strings.ContainsAny(full, "*?") {
 				matches, _ = filepath.Glob(full) // ignored: only a bad pattern errors, such a rule matches nothing
 			}
 			for _, m := range matches {

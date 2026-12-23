@@ -305,7 +305,7 @@ var clWinAllow = []string{"Temp", "SoftwareDistribution", "SoftwareDistribution.
 // clDenyTable holds the protected roots in the clNorm form. CV-CLEAN-17: built once, not per file.
 type clDenyTable struct {
 	exact []string // denied, with every parent
-	trees []string // denied as whole trees (Program Files)
+	trees []string // denied as whole trees (Program Files, .ssh)
 	win   string   // denied as a tree except allow; "" when WINDIR is unusable
 	allow []string // WINDIR subfolders from clWinAllow
 }
@@ -335,6 +335,7 @@ func clBuildDeny() *clDenyTable {
 		for _, s := range []string{"Documents", "Desktop", "Downloads", "Pictures", "Videos", "Music", "OneDrive", "AppData"} {
 			exact = append(exact, strings.ToLower(filepath.Join(prof, s)))
 		}
+		t.trees = append(t.trees, strings.ToLower(filepath.Join(prof, ".ssh"))) // CV-CLEAN-23
 	}
 	for _, e := range exact {
 		if valid(e) {
@@ -361,7 +362,7 @@ func clNormUnder(p, root string) bool {
 }
 
 // clDenied: true when deleting p could remove a protected folder.
-// Exact folders and their parents are denied; Program Files and Windows are denied as whole trees
+// Exact folders and their parents are denied; Program Files, .ssh and Windows are denied as whole trees
 // (Windows keeps a short allow list).
 func clDenied(p string) bool {
 	if !filepath.IsAbs(p) {
@@ -407,6 +408,34 @@ func clDeniedReal(p string) (bool, error) {
 		return true, err
 	}
 	return clDenied(fp), nil
+}
+
+// clEmptied returns the protected folder that the expanded pattern full would empty, or "" (CV-CLEAN-23).
+// A last part such as * or *.* names every child, so the folder above it must not be denied. This check needs
+// the pattern: after the expansion, a child looks like a path that the user named.
+// ponytail: only parts made of * ? and . count as "every name"; a class such as [^.]* or a list a*, b*, ... is not seen.
+func clEmptied(full string) string {
+	base := full
+	for {
+		l := filepath.Base(base)
+		if !strings.Contains(l, "*") || strings.Trim(l, "*?.") != "" || l[0] == '.' { // .* names dot files only
+			break
+		}
+		base = filepath.Dir(base)
+	}
+	if base == full {
+		return ""
+	}
+	dirs := []string{base}
+	if strings.ContainsAny(base[len(filepath.VolumeName(base)):], "*?[") { // the test that Glob itself uses
+		dirs, _ = filepath.Glob(base) // ignored: a bad pattern matches nothing in clUnits too
+	}
+	for _, d := range dirs {
+		if bad, _ := clDeniedReal(d); bad { // also bad when the real path is unknown
+			return d
+		}
+	}
+	return ""
 }
 
 // clNorm gives one comparable form: no \\?\ prefix, 8.3 short names turned into long names, cleaned, lower case.
