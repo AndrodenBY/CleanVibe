@@ -207,6 +207,8 @@ func corralHeal(id string, w io.Writer) error {
 	if c == nil {
 		return errors.New("no finished corral to heal")
 	}
+	corralSet("id", c.ID)
+	corralSet("state", c.State)
 	plan := healPlan(c.Items)
 	n := len(c.Heal)
 	c.Heal = append(c.Heal, plan...)
@@ -214,25 +216,29 @@ func corralHeal(id string, w io.Writer) error {
 		return fmt.Errorf("cannot write journal, nothing changed: %w", err)
 	}
 	kept := c.Heal[:n]
+	healed := []healChange{} // for --json, without the old .lnk bytes
 	for _, h := range plan {
 		if err := h.apply(c.Items, false); err != nil {
-			fmt.Fprintf(w, "warning: %s not changed: %v\n", h, err)
+			corralNote(w, "warning: %s not changed: %v", h, err)
 			continue
 		}
 		kept = append(kept, h)
 		fmt.Fprintf(w, "healed %s: %s -> %s\n", h, h.Old, h.New)
+		h.Data = ""
+		healed = append(healed, h)
 	}
+	corralSet("healed", healed)
 	if len(kept) != len(c.Heal) {
 		c.Heal = kept
 		if err := c.save(); err != nil {
-			fmt.Fprintln(w, "warning: could not write journal:", err)
+			corralNote(w, "warning: could not write journal: %v", err)
 		}
 	}
 	fmt.Fprintf(w, "%d value(s) healed for corral %s. Undo: cleanvibe corral --undo %s\n", len(kept)-n, c.ID, c.ID)
 	for _, r := range collectRelated() {
 		if r.Kind != "shortcut" {
 			if _, _, ok := movedTo(r.Target, c.Items); ok {
-				fmt.Fprintf(w, "not fixed: %s %s -> %s\n", r.Kind, r.Label, r.Target)
+				corralNote(w, "not fixed: %s %s -> %s", r.Kind, r.Label, r.Target)
 			}
 		}
 	}
@@ -247,10 +253,10 @@ func unheal(c *corralRecord, w io.Writer) {
 		switch cur := h.current(); {
 		case strings.EqualFold(cur, h.Old):
 		case !strings.EqualFold(cur, h.New):
-			fmt.Fprintf(w, "warning: %s changed since heal, left as is\n", h)
+			corralNote(w, "warning: %s changed since heal, left as is", h)
 		default:
 			if err := h.apply(c.Items, true); err != nil {
-				fmt.Fprintf(w, "warning: %s not restored: %v\n", h, err)
+				corralNote(w, "warning: %s not restored: %v", h, err)
 			}
 		}
 	}
