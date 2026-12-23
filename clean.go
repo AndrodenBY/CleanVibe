@@ -148,6 +148,9 @@ func (it *clItem) runPath(p string, dry, recycle bool, keep []string, st *clStat
 			st.Msgs = append(st.Msgs, p+": "+err.Error())
 		} else {
 			st.Denied++
+			if len(st.Msgs) < 5 {
+				st.Msgs = append(st.Msgs, p+": protected folder, not cleaned")
+			}
 		}
 		return false
 	}
@@ -333,6 +336,8 @@ func clExecute(items []*clItem, f clFlagSet, env clEnv) clReport {
 		rep.Totals.Files += it.Files
 		rep.Totals.Locked += it.Locked
 		rep.Totals.Errors += it.Errors
+		rep.Totals.Reclaimed += it.Reclaimed
+		rep.Totals.Queued += it.Queued
 	}
 	for _, it := range items {
 		if it.Skip != "" {
@@ -355,7 +360,7 @@ func clRenderClean(w io.Writer, rep clReport, f clFlagSet) {
 			fmt.Fprintf(w, "%-13s %10s  %s: %s\n", "skipped", "-", it.Name, it.Skip)
 			continue
 		}
-		if it.Size == 0 && it.Files == 0 && it.Locked == 0 && it.Errors == 0 {
+		if it.Size == 0 && it.Files == 0 && it.Locked == 0 && it.Errors == 0 && it.Denied == 0 {
 			continue
 		}
 		verb := free
