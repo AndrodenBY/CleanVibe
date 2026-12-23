@@ -33,14 +33,21 @@ func loadCorrals() ([]corralRecord, error) {
 	p := corralsPath()
 	parse := func(f string) (rs []corralRecord, err error) {
 		b, err := os.ReadFile(f)
-		if err == nil {
-			err = json.Unmarshal(b, &rs)
+		if err != nil {
+			return
+		}
+		if err = json.Unmarshal(b, &rs); err != nil {
+			err = &damagedError{err}
 		}
 		return
 	}
 	rs, err := parse(p)
 	if err == nil || errors.Is(err, os.ErrNotExist) {
 		return rs, nil
+	}
+	var de *damagedError
+	if !errors.As(err, &de) {
+		return nil, err // a read error, not a damaged file: the .bak is one write behind
 	}
 	if brs, berr := parse(p + ".bak"); berr == nil {
 		corralNote(os.Stdout, "warning: journal %s is damaged (%v), using the backup %s.bak", p, err, p)
@@ -362,6 +369,27 @@ func recoverCorrals() error {
 	return nil
 }
 
+// undoBlocker returns the first path in the target folder of a staged corral that undo cannot move away.
+// Such a path keeps the folder in place, and the item with the same name would stay in the stage folder.
+func undoBlocker(c *corralRecord) (string, error) {
+	target := filepath.Join(c.Root, c.Name)
+	es, err := os.ReadDir(target)
+	if err != nil && exists(target) { // not ErrNotExist: Windows reports it for a file too
+		return "", err
+	}
+next:
+	for _, e := range es {
+		p := filepath.Join(target, e.Name())
+		for _, it := range c.Items {
+			if strings.EqualFold(it.To, p) && !exists(it.Via) {
+				continue next
+			}
+		}
+		return p, nil
+	}
+	return "", nil
+}
+
 func corralUndo(id string, w io.Writer) error {
 	unlock, err := acquireLock()
 	if err != nil {
@@ -393,7 +421,17 @@ func corralUndo(id string, w io.Writer) error {
 				return fmt.Errorf("%s: %w", it.To, err)
 			}
 		}
-		if !c.staged() && toE == fromE { // both: would overwrite. neither: lost
+		viaE := c.staged() && exists(it.Via) // an undo that stopped half way left it in the stage folder
+		if c.staged() && strings.EqualFold(it.From, filepath.Join(c.Root, c.Name)) && (toE || viaE) {
+			// The old path is the target folder itself. It is free when undo can empty that folder.
+			if p, err := undoBlocker(c); err != nil {
+				return fmt.Errorf("cannot check %s, nothing was changed: %w", it.From, err)
+			} else if p != "" {
+				return fmt.Errorf("%s is in the way of %s, nothing was changed (move it to another folder and run undo again)", p, it.From)
+			}
+			continue
+		}
+		if (toE || viaE) == fromE { // both: would overwrite. neither: lost
 			return fmt.Errorf("%s and %s: both or neither exist, nothing was changed (run cleanvibe doctor)", it.From, it.To)
 		}
 	}
