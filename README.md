@@ -285,6 +285,6 @@ go test -count=1 ./...
 
 ## License
 
-CleanVibe is licensed under the Apache License 2.0. Copyright 2026 Andrei Arakhouski. See [LICENSE](LICENSE).
+CleanVibe is licensed under the Apache License 2.0. Copyright 2026. See [LICENSE](LICENSE).
 
 Some of the tools in `reports/` are GPL projects. The reports used them for ideas only. No code was copied from them.
