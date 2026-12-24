@@ -294,7 +294,7 @@ if ($cur -in @('main', 'master', $Base)) { Stop-Par "REFUSED: the current branch
 if (@(Invoke-Git status --porcelain --untracked-files=no).Count) { Stop-Par 'REFUSED: the working tree has changes. Commit or remove them first. Nothing changed.' }
 
 # the branch name, for the merge call (verify.ps1 finds it the same way)
-if (-not $LedgerPath) { $LedgerPath = Join-Path $root '.par/state.json' }
+if (-not $LedgerPath) { $LedgerPath = Get-LedgerPath -From $root }
 if (-not $Branch) {
     $led = Read-Ledger -Path $LedgerPath
     if (-not $led.Ok) { Stop-Par $led.Error }

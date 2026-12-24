@@ -76,7 +76,7 @@ $tk = Read-Ticket -Path $ticketFile
 if (-not $tk.Files.Count) { Stop-Par "Ticket $Ticket has no Files field: not checkable." }
 
 # ledger entry
-if (-not $LedgerPath) { $LedgerPath = Join-Path $root '.par/state.json' }
+if (-not $LedgerPath) { $LedgerPath = Get-LedgerPath -From $root }
 $led = Read-Ledger -Path $LedgerPath
 if (-not $led.Ok) { Stop-Par $led.Error }
 $entry = $led.Entries[$Ticket]

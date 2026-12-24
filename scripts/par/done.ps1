@@ -54,7 +54,8 @@ if ($SelfTest) {
         $goStub = Join-Path $base 'gostub.ps1'; $fmtStub = Join-Path $base 'fmtstub.ps1'
         New-Item -ItemType Directory -Path (Join-Path $main 'tickets') | Out-Null
         $tPath = 'tickets/CV-T-1.md'
-        $setT = { param($status, $box) Set-Content (Join-Path $wt $tPath) "# CV-T-1 $([char]0x2014) Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | $status |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n| **Wave** | 2 |`n`n- [$box] **AC1** thing" }
+        # UTF-8 without BOM, like the real tickets: Set-Content in PS 5.1 writes ANSI and hides a wrong read (CV-PAR-21)
+        $setT = { param($status, $box) [IO.File]::WriteAllText((Join-Path $wt $tPath), "# CV-T-1 $([char]0x2014) Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | $status |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n| **Wave** | 2 |`n`n- [$box] **AC1** thing") }
         Set-Content (Join-Path $main $tPath) "# CV-T-1 $([char]0x2014) Demo title`n`n| **Key** | CV-T-1 |`n| **Status** | To Do |`n| **Files** | ``a.txt``, ``x.go``, ``s.ps1`` |`n`n- [ ] **AC1** thing"
         Set-Content (Join-Path $main 'a.txt') 'one'; Set-Content (Join-Path $main 'x.go') 'package x'
         & $gm add -A; & $gm commit -q -m init
@@ -191,7 +192,7 @@ Write-Host "-- gate 1 ok: branch '$branch' in a worktree"
 $ticketRel = "tickets/$Ticket.md"
 $ticketFile = Join-Path $root $ticketRel
 if (-not (Test-Path -LiteralPath $ticketFile)) { Add-Fail 2 "ticket file not found: $ticketRel"; Stop-Gates }
-$text = Get-Content -LiteralPath $ticketFile -Raw
+$text = Get-Content -LiteralPath $ticketFile -Raw -Encoding UTF8
 $tk = Read-Ticket -Path $ticketFile
 if ($tk.Key -ne $Ticket) { Add-Fail 2 "ticket Key is '$($tk.Key)', not $Ticket" }
 $open = @([regex]::Matches($text, '(?m)^\s*- \[ \].*$') | ForEach-Object { $_.Value.Trim() })
