@@ -91,7 +91,7 @@ func dirSizePar(p string, sem chan struct{}) int64 {
 		case e.Type().IsRegular():
 			scanTick(false)
 			if i, err := e.Info(); err == nil {
-				n += i.Size()
+				n += onDisk(filepath.Join(p, e.Name()), i, fileAttrs(i))
 			}
 		case e.IsDir() && e.Type()&fs.ModeSymlink == 0:
 			sub := filepath.Join(p, e.Name())
@@ -399,7 +399,7 @@ func BenchmarkScan_DirSize(b *testing.B) {
 				one = filepath.Join(one, "app") // 2000 units
 			}
 			many := children(one)
-			want := dirSize(one)
+			want := dirSizeFn(one)
 			run := func(name string, fn func() int64) {
 				b.Run(name, func(b *testing.B) { benchRun(b, f.files, fn, func(n int64) bool { return n == want }) })
 			}

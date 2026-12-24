@@ -18,7 +18,8 @@ type Rec struct {
 
 // Facts are the cheap facts read from one folder.
 type Facts struct {
-	Size      int64
+	Size      int64 // logical: the scoring limits use it
+	Disk      int64 // on disk, for display only (CV-SCAN-6)
 	Newest    time.Time
 	HasExe    bool // .exe or .dll inside
 	HasData   bool // .db / .sqlite inside

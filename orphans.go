@@ -170,6 +170,7 @@ func gatherFacts(p string) (f folderFacts) {
 			}
 			if !d.IsDir() {
 				f.Size += info.Size()
+				f.Disk += onDisk(q, info, fileAttrs(info))
 			}
 		}
 		if !d.IsDir() {
@@ -208,10 +209,14 @@ type orphan struct {
 	Path     string
 	Recs     []orphanRec
 	Level    int
-	Size     int64
+	Size     int64  // logical: the Recycle Bin guard needs it
+	Holes    int64  // logical minus on-disk size
 	Evidence string // evMatched or evUnmatched
 	Class    string // clsCache, clsConfig or clsUserdata
 }
+
+// disk is the size to show: what a delete frees (CV-SCAN-6).
+func (o orphan) disk() int64 { return o.Size - o.Holes }
 
 // candidates lists the folders to judge under a root. A vendor folder (the publisher of an
 // installed app) is replaced by its children, so `Vendor\Product` is judged, not the vendor.
@@ -288,7 +293,7 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 				continue
 			}
 			if lv := levelOf(sumRecs(recs)); lv >= min {
-				res = append(res, orphan{p, recs, lv, f.Size, evidenceOf(recs), classify(p, r.roam, f)})
+				res = append(res, orphan{p, recs, lv, f.Size, f.Size - f.Disk, evidenceOf(recs), classify(p, r.roam, f)})
 			}
 		}
 	}
@@ -397,7 +402,7 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 		return nil
 	}
 	for _, o := range res {
-		fmt.Fprintf(w, "%+3d %-6s %-9s %-8s %10s  %s\n", sumRecs(o.Recs), levelNames[o.Level], o.Evidence, o.Class, human(o.Size), o.Path)
+		fmt.Fprintf(w, "%+3d %-6s %-9s %-8s %10s  %s\n", sumRecs(o.Recs), levelNames[o.Level], o.Evidence, o.Class, human(o.disk()), o.Path)
 		var why []string
 		for _, r := range o.Recs {
 			why = append(why, fmt.Sprintf("%+d %s", r.Pts, r.Why))
