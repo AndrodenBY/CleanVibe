@@ -27,7 +27,9 @@ type clItem struct {
 	Paths []string `json:"paths"`
 	Skip  string   `json:"skipped,omitempty"`
 	clStats
+	Largest []clPart `json:"largest,omitempty"` // scan --details only, for an item of clDetailsMin or more
 
+	top               []clPart // the largest direct children of all paths, from the dry walk
 	mode              string
 	reclaim, onReboot bool // locked files: truncate now, delete on reboot
 	minAge            time.Duration
@@ -174,6 +176,9 @@ func (it *clItem) runPath(p string, dry, recycle bool, keep []string, st *clStat
 	clWalksMu.Unlock()
 	o := it.opts(dry, keep)
 	o.Recycle = recycle
+	if dry {
+		o.top = &it.top
+	}
 	o.eat(par, p, fi, st, it.mode == "glob")
 	o.flush(st)
 	return false
@@ -302,6 +307,7 @@ type clReport struct {
 
 type clFlagSet struct {
 	yes, all, json, verbose, recycle, reclaim, onReboot bool
+	details                                             bool   // scan only
 	only, skip                                          string // comma-separated rule ids, "" = flag not given
 }
 
@@ -348,6 +354,8 @@ func clFlags(args []string) (f clFlagSet, err error) {
 			f.all = true
 		case "--json":
 			f.json = true
+		case "--details":
+			f.details = true
 		case "--verbose":
 			f.verbose = true
 		case "--recycle":
@@ -475,6 +483,9 @@ func lockIf(yes bool) (func(), error) {
 
 func cleanCmd(args []string) error {
 	f, err := clFlags(args)
+	if err == nil && f.details {
+		err = fmt.Errorf("--details applies only to scan")
+	}
 	if err == nil && f.recycle && !f.all {
 		err = fmt.Errorf("--recycle applies only to detected folders (add --all, or omit --recycle because built-in rules always delete permanently)")
 	}
@@ -556,6 +567,9 @@ func clRenderScan(w io.Writer, items []*clItem, env clEnv) {
 			owner = "-"
 		}
 		fmt.Fprintf(w, "%10s  %6d files  %-8s  %s%s  owner: %s\n", human(it.Size), it.Files, it.Kind, it.Name, note, owner)
+		for _, c := range it.Largest {
+			fmt.Fprintf(w, "    %10s  %s\n", human(c.Size), c.Path)
+		}
 	}
 }
 
@@ -563,7 +577,7 @@ func scanCmd(args []string) error {
 	f, err := clFlags(args)
 	if err != nil || f.yes || f.all || f.verbose || f.recycle || f.reclaim || f.onReboot {
 		if err == nil {
-			err = fmt.Errorf("scan accepts only --json, --only and --skip")
+			err = fmt.Errorf("scan accepts only --json, --details, --only and --skip")
 		}
 		clUsage(err)
 	}
@@ -580,6 +594,9 @@ func scanCmd(args []string) error {
 	return clScanWith(os.Stdout, f, rules, clEnvNow())
 }
 
+// clDetailsMin is the size from which scan --details lists the largest children of an item.
+const clDetailsMin = 1 << 30
+
 func clScanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 	var use, others []clRule
 	for _, r := range rules {
@@ -592,6 +609,11 @@ func clScanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 	items := clScanItems(use, f.picks(clDetectedID), env.Keep, others...)
 	clPlan(items, env)
 	clSetOwners(items)
+	for _, it := range items {
+		if f.details && it.Size >= clDetailsMin {
+			it.Largest = it.top
+		}
+	}
 	if items == nil {
 		items = []*clItem{}
 	}

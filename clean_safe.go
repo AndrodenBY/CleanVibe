@@ -30,11 +30,31 @@ type clOpts struct {
 	batch     []clBatched
 	dirs      map[string]fs.FileInfo // identity of each folder that has files in batch
 	holes     map[string]int64       // batched file: logical minus on-disk size, when they differ
+	top       *[]clPart              // when set, the walk of a root puts its largest children here
 }
 
 type clBatched struct {
 	path string
 	size int64 // logical: the quota guard needs the larger number (CV-SCAN-6)
+}
+
+// clPart is one direct child of an item, with the bytes that the item counts in it.
+type clPart struct {
+	Path string `json:"path"`
+	Size int64  `json:"bytes"`
+}
+
+// clAddTop keeps the three largest children in top, largest first. A child of 0 bytes is left out:
+// that covers links and folders that cannot be read.
+func clAddTop(top *[]clPart, p string, size int64) {
+	i := 0
+	for i < len(*top) && (*top)[i].Size >= size {
+		i++
+	}
+	if size > 0 && i < 3 {
+		*top = slices.Insert(*top, i, clPart{p, size})
+		*top = (*top)[:min(len(*top), 3)]
+	}
 }
 
 type clStats struct {
@@ -167,6 +187,8 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 	if o.skip(p, st) {
 		return
 	}
+	top := o.top
+	o.top = nil // only for the root: the levels below do not record
 	attrs := fileAttrs(fi)
 	switch {
 	case clLinkAttrs(fi, attrs):
@@ -197,7 +219,11 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 				st.fail(p, err)
 				continue
 			}
-			o.eat(dir, filepath.Join(p, e.Name()), cfi, st, true)
+			child, before := filepath.Join(p, e.Name()), st.Size
+			o.eat(dir, child, cfi, st, true)
+			if top != nil {
+				clAddTop(top, child, st.Size-before)
+			}
 		}
 		if self && !o.FilesOnly && !o.Dry && !o.Recycle {
 			dir.Close()
@@ -229,6 +255,9 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 		}
 		st.Size += size
 		st.Files++
+		if top != nil { // the root is a file (glob rule): it has no children, so it competes itself
+			clAddTop(top, p, size)
+		}
 	}
 }
 
