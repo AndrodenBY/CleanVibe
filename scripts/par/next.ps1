@@ -149,7 +149,7 @@ function Get-Next {
         $t = Read-Ticket $f.FullName
         if (-not $t.Key) { continue }
         $byKey[$t.Key] = $t
-        $texts[$t.Key] = Get-Content -LiteralPath $f.FullName -Raw
+        $texts[$t.Key] = Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8
     }
     $activeFiles = [ordered]@{}                      # ticket -> files, for tickets that are active now
     foreach ($k in (@($work.Keys) + @($entries.Keys | Where-Object { $script:ActiveStates -contains "$($entries[$_].state)" }))) {

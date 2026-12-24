@@ -10,7 +10,7 @@
 param(
     [int]$Max = 4,
     [string]$Dir,                 # ticket folder; default <repo root>/tickets
-    [string]$LedgerPath,          # ledger file; default <repo root>/.par/state.json (used by -SelfTest)
+    [string]$LedgerPath,          # ledger file; default <main checkout>/.par/state.json (used by -SelfTest)
     [switch]$Ledger,
     [string]$Note,                # ticket key; the next two arguments are the field and the value
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest,
@@ -254,6 +254,18 @@ function Invoke-SelfTest {
         $h = (Get-FileHash $lp).Hash
         $null = & $psExe -NoProfile -File $PSCommandPath -LedgerPath $lp -Note CV-T-1 rounds abc 2>&1
         Check 'PAR-15 AC2 rounds abc exits 2 and changes nothing' ($LASTEXITCODE -eq 2 -and $h -eq (Get-FileHash $lp).Hash)
+        # PAR-21 the default ledger is the one of the main checkout, also from a worktree
+        $m21 = Join-Path $tmp 'main21'; $w21 = Join-Path $tmp 'wt21'
+        New-Item -ItemType Directory -Path (Join-Path $m21 'scripts/par') -Force | Out-Null
+        Copy-Item -LiteralPath $PSCommandPath, (Join-Path $PSScriptRoot 'common.ps1') -Destination (Join-Path $m21 'scripts/par')
+        $null = & git -C $m21 init -q -b main
+        $null = & git -C $m21 -c core.autocrlf=false add -A
+        $null = & git -C $m21 -c user.name=selftest -c user.email=selftest@example.invalid -c commit.gpgsign=false commit -q -m init
+        $null = & git -C $m21 worktree add -q -b w21 $w21
+        $null = & $psExe -NoProfile -File (Join-Path $w21 'scripts/par/plan.ps1') -Note CV-T-1 state working 2>&1
+        $led21 = Join-Path $m21 '.par/state.json'
+        Check 'PAR-21 note from a worktree writes the main ledger' ((Test-Path -LiteralPath $led21) -and (Read-Ledger $led21).Entries['CV-T-1'].state -eq 'working')
+        Check 'PAR-21 the worktree gets no ledger of its own' (-not (Test-Path -LiteralPath (Join-Path $w21 '.par')))
         # no ticket file changed
         $before = (Get-FileHash (Join-Path $tmp 'ac1/CV-T-1.md')).Hash
         $null = Run-Plan (Join-Path $tmp 'ac1') @()

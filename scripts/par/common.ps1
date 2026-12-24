@@ -18,8 +18,12 @@
 #     backticks, the comma or line separated tokens. Never throws on a bad ticket: the
 #     missing fields are $null or empty and the caller reports "not plannable".
 #
+# Get-LedgerPath [-From <path>]
+#     Returns <main checkout>/.par/state.json, also when -From (default: this script's folder) is in a
+#     worktree. All worktrees share this one ledger (CV-PAR-21).
+#
 # Read-Ledger [-Path <file>]
-#     Default path: <repo root>/.par/state.json. Returns a hashtable:
+#     Default path: Get-LedgerPath. Returns a hashtable:
 #       Ok (bool), Missing (bool), Error (string or $null),
 #       Entries (ordered hashtable: ticket key -> hashtable of fields,
 #                fields such as session, branch, worktree, state, approved).
@@ -68,7 +72,7 @@ function Get-TicketField {
 
 function Read-Ticket {
     param([Parameter(Mandatory)][string]$Path)
-    $text = Get-Content -LiteralPath $Path -Raw
+    $text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8   # PS 5.1 reads a file without BOM as ANSI
     $keyRaw = Get-TicketField $text 'Key'
     $key = $null
     if ($keyRaw -match 'CV-[A-Z]+-[A-Za-z]?\d+') { $key = $Matches[0] }
@@ -93,7 +97,12 @@ function Read-Ticket {
     }
 }
 
-function Get-LedgerPath { Join-Path (Get-RepoRoot) '.par/state.json' }
+function Get-LedgerPath {
+    param([string]$From = $PSScriptRoot)
+    $common = (& git -C (Get-RepoRoot -From $From) rev-parse --path-format=absolute --git-common-dir) | Select-Object -First 1
+    if (-not $common) { throw "git cannot find the main checkout from '$From'." }
+    Join-Path (Split-Path $common -Parent) '.par/state.json'
+}
 
 function Read-Ledger {
     param([string]$Path)
@@ -101,7 +110,7 @@ function Read-Ledger {
     $r = @{ Ok = $true; Missing = $false; Error = $null; Entries = [ordered]@{} }
     if (-not (Test-Path -LiteralPath $Path)) { $r.Missing = $true; return $r }
     try {
-        $o = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -ErrorAction Stop
+        $o = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
         if ($null -eq $o -or $null -eq $o.entries) { throw "no 'entries' object" }
         foreach ($p in $o.entries.PSObject.Properties) {
             $h = @{}
