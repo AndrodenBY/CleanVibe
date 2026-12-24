@@ -100,22 +100,35 @@ func orphanQuota(o orphan, yes bool) string {
 	return ""
 }
 
+// orphanTotals holds the numbers of the last line of orphans --clean.
+type orphanTotals struct {
+	Folders int   `json:"folders"` // recycled, or would be recycled in a dry run
+	Bytes   int64 `json:"bytes"`   // on-disk size of those folders
+	Skipped int   `json:"skipped"`
+	Failed  int   `json:"failed"`
+}
+
 // orphansClean prints one result line per folder, and with yes sends the good ones to the Recycle Bin.
 func orphansClean(w io.Writer, res []orphan, yes, userdata bool) {
 	keep := orphanKeepFn()
 	var done, skipped, failed int
 	var bytes int64
+	items := []orphanJSON{}
 	for _, o := range res {
 		verb, note := "would recycle", ""
+		j := orphanToJSON(o)
 		if why := orphanVerdict(o, keep, userdata); why != "" {
 			verb, note = "skipped", " ("+why+")"
+			j.SkipReason = why
 			skipped++
 		} else if sk := orphanQuota(o, yes); sk != "" {
 			verb, note = "skipped", " ("+sk+")"
+			j.SkipReason = sk
 			skipped++
 		} else if yes {
 			if err := clRecycleFn([]string{filepath.Clean(o.Path)}); err != nil {
 				verb, note = "failed", " ("+err.Error()+")"
+				j.Error = err.Error()
 				failed++
 			} else {
 				verb = "recycled"
@@ -126,6 +139,8 @@ func orphansClean(w io.Writer, res []orphan, yes, userdata bool) {
 			done++
 			bytes += o.disk()
 		}
+		j.Result = strings.ReplaceAll(verb, " ", "_")
+		items = append(items, j)
 		fmt.Fprintf(w, "%-13s %10s  %s%s\n", verb, human(o.disk()), o.Path, note)
 		fmt.Fprintf(w, "              %s / %s\n", o.Evidence, o.Class)
 		var why []string
@@ -133,6 +148,9 @@ func orphansClean(w io.Writer, res []orphan, yes, userdata bool) {
 			why = append(why, fmt.Sprintf("%+d %s", r.Pts, r.Why))
 		}
 		fmt.Fprintf(w, "              %s\n", strings.Join(why, "; "))
+	}
+	if jsonOrphans != nil {
+		jsonOrphans.Items, jsonOrphans.Totals = items, &orphanTotals{done, bytes, skipped, failed}
 	}
 	word := "would recycle"
 	if yes {

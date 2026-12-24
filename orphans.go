@@ -3,11 +3,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -301,7 +303,7 @@ func (c *scoreCtx) findOrphans(local, roaming string, min int) (res []orphan) {
 	return
 }
 
-const orphansUsage = "usage: cleanvibe orphans [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]  (--home audits %USERPROFILE% folders, report only; report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin, but skips class userdata unless --include-userdata)"
+const orphansUsage = "usage: cleanvibe orphans [--json] [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes] [--include-userdata] [--allow-offline-roots]]  (--home audits %USERPROFILE% folders, report only; report only unless --clean; --clean --yes sends folders of level good or higher to the Recycle Bin, but skips class userdata unless --include-userdata)"
 
 func parseOrphanArgs(args []string) (min int, snap string, err error) {
 	min = lvWeak
@@ -337,7 +339,67 @@ func orphans() error {
 	return orphansCmd(os.Args[2:], os.Stdout, os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA"))
 }
 
+// orphansReport is the JSON object of orphans, orphans --home and orphans --clean (CV-ORPH-10).
+type orphansReport struct {
+	DryRun   *bool         `json:"dry_run,omitempty"`   // --clean only
+	MinLevel string        `json:"min_level,omitempty"` // lowest level listed; absent with --home
+	Items    any           `json:"items"`               // []orphanJSON, or []homeJSON with --home
+	Totals   *orphanTotals `json:"totals,omitempty"`    // --clean only
+	Error    string        `json:"error,omitempty"`
+}
+
+type orphanJSON struct {
+	Score      int          `json:"score"`
+	Level      string       `json:"level"`    // bad | weak | good | strong
+	Evidence   string       `json:"evidence"` // matched | unmatched
+	Class      string       `json:"class"`    // cache | config | userdata
+	Bytes      int64        `json:"bytes"`    // on disk, as in the text
+	Path       string       `json:"path"`
+	Reasons    []reasonJSON `json:"reasons"`
+	Result     string       `json:"result,omitempty"` // --clean only: would_recycle | recycled | skipped | failed
+	SkipReason string       `json:"skip_reason,omitempty"`
+	Error      string       `json:"error,omitempty"` // why the folder failed
+}
+
+type reasonJSON struct {
+	Points int    `json:"points"`
+	Text   string `json:"text"`
+}
+
+// jsonOrphans is the object that --json prints. It is nil in text mode.
+var jsonOrphans *orphansReport
+
+func orphanToJSON(o orphan) orphanJSON {
+	j := orphanJSON{Score: sumRecs(o.Recs), Level: levelNames[o.Level], Evidence: o.Evidence, Class: o.Class,
+		Bytes: o.disk(), Path: o.Path, Reasons: []reasonJSON{}}
+	for _, r := range o.Recs {
+		j.Reasons = append(j.Reasons, reasonJSON{r.Pts, r.Why})
+	}
+	return j
+}
+
+// orphansCmd runs orphans. With --json it prints one object to w, also when the command fails.
 func orphansCmd(args []string, w io.Writer, local, roaming string) error {
+	args, asJSON := cutJSON(args)
+	if !asJSON {
+		return orphansRun(args, w, local, roaming)
+	}
+	rep := &orphansReport{Items: []orphanJSON{}}
+	if slices.Contains(args, "--clean") {
+		dry := !slices.Contains(args, "--yes")
+		rep.DryRun, rep.Totals = &dry, &orphanTotals{}
+	}
+	jsonOrphans = rep
+	defer func() { jsonOrphans = nil }()
+	err := orphansRun(args, io.Discard, local, roaming)
+	rep.Error = errText(err)
+	if werr := json.NewEncoder(w).Encode(rep); err == nil {
+		err = werr
+	}
+	return err
+}
+
+func orphansRun(args []string, w io.Writer, local, roaming string) error {
 	allowOffline, home := false, false
 	var kept []string
 	for _, a := range args {
@@ -354,7 +416,7 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 		return err
 	}
 	if home && (clean || len(args) > 0 || len(kept) > 1 || allowOffline) {
-		return fmt.Errorf("--home is a report on its own and takes no other flag. %s", orphansUsage)
+		return fmt.Errorf("--home is a report on its own and takes no other flag than --json. %s", orphansUsage)
 	}
 	min, snap, err := parseOrphanArgs(args)
 	if err != nil {
@@ -393,12 +455,29 @@ func orphansCmd(args []string, w io.Writer, local, roaming string) error {
 	c := newScoreCtx(append(list[:len(list):len(list)], extra...), gone, time.Now())
 	c.Ix.AddPathOwners(pathOwners())
 	if home {
-		printHomeAudit(w, homeAudit(c.Ix, c.Apps, os.Getenv("USERPROFILE")))
+		dir := os.Getenv("USERPROFILE")
+		rows := homeAudit(c.Ix, c.Apps, dir)
+		if jsonOrphans != nil {
+			jsonOrphans.Items = homeToJSON(rows, dir)
+			return nil
+		}
+		printHomeAudit(w, rows)
 		return nil
 	}
 	res := c.findOrphans(local, roaming, min)
+	if jsonOrphans != nil {
+		jsonOrphans.MinLevel = levelNames[min]
+	}
 	if clean {
 		orphansClean(w, res, yes, userdata)
+		return nil
+	}
+	if jsonOrphans != nil {
+		items := []orphanJSON{}
+		for _, o := range res {
+			items = append(items, orphanToJSON(o))
+		}
+		jsonOrphans.Items = items
 		return nil
 	}
 	for _, o := range res {

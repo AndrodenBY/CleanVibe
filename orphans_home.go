@@ -90,6 +90,22 @@ func homeAudit(ix *ownerIndex, apps []appInfo, home string) (rows []homeRow) {
 	return
 }
 
+// homeJSON is one item of orphans --home --json.
+type homeJSON struct {
+	Class string `json:"class"` // owned | unmatched | protected
+	Bytes int64  `json:"bytes"`
+	Path  string `json:"path"`
+	Owner string `json:"owner,omitempty"`
+}
+
+func homeToJSON(rows []homeRow, home string) []homeJSON {
+	items := []homeJSON{}
+	for _, r := range rows {
+		items = append(items, homeJSON{r.Class, r.Size, filepath.Join(home, r.Name), r.Owner})
+	}
+	return items
+}
+
 func printHomeAudit(w io.Writer, rows []homeRow) {
 	for _, r := range rows {
 		o := r.Owner
