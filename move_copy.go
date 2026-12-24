@@ -5,14 +5,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -80,6 +83,12 @@ var startHook func()
 
 // verifyFn is a var so tests can inject a verification failure.
 var verifyFn = verifyCopy
+
+// copyTreeFn is a var so tests can replace robocopy with a copy that damages a file.
+var copyTreeFn = copyTree
+
+// verifyHash is set by `move --verify-hash`: compare the content of every file after the copy.
+var verifyHash bool
 
 // progressLine formats one progress line; the percent never passes 100.
 func progressLine(n, total int64) string {
@@ -228,6 +237,84 @@ func verifyCopy(src, dst string) error {
 	return nil
 }
 
+// ctxReader stops a long read when ctx is cancelled.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(b []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(b)
+}
+
+func hashFile(ctx context.Context, p string) (sum [sha256.Size]byte, err error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, ctxReader{ctx, f}); err != nil {
+		return sum, fmt.Errorf("%s: %w", p, err)
+	}
+	h.Sum(sum[:0])
+	return sum, nil
+}
+
+// verifyHashes compares the SHA-256 of every file under src with the same file under dst. A file that
+// cannot be read is a failure. It runs after verifyFn, which already found missing and extra files.
+// It starts no more files after 5 problems, and returns errCancelled when ctx is cancelled.
+// ponytail: main content only; of alternate data streams only names and sizes are compared (listTree).
+func verifyHashes(ctx context.Context, src, dst string) error {
+	fmt.Println("verifying content with SHA-256 (Ctrl+C cancels)")
+	var files []string
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, p)
+		}
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("content verification failed: %w", err)
+	}
+	var mu sync.Mutex
+	var bad []string
+	pool(len(files), func(i int) {
+		mu.Lock()
+		stop := len(bad) >= 5 || ctx.Err() != nil
+		mu.Unlock()
+		if stop {
+			return
+		}
+		rel, _ := filepath.Rel(src, files[i]) // ignored: the path comes from walking src, so Rel cannot fail
+		a, err := hashFile(ctx, files[i])
+		b, berr := hashFile(ctx, filepath.Join(dst, rel))
+		msg := ""
+		if err = errors.Join(err, berr); err != nil {
+			msg = fmt.Sprintf("cannot read %s: %v", rel, err)
+		} else if a != b {
+			msg = "content differs: " + rel
+		}
+		if msg != "" {
+			mu.Lock()
+			bad = append(bad, msg)
+			mu.Unlock()
+		}
+	})
+	if ctx.Err() != nil {
+		return errCancelled
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		return fmt.Errorf("content verification failed:\n  %s", strings.Join(bad, "\n  "))
+	}
+	fmt.Printf("content verified: SHA-256 of %d files is equal\n", len(files))
+	return nil
+}
+
 // findLink returns the first link or special file under root (robocopy /XJ would skip it).
 func findLink(root string) string {
 	var hit string
@@ -248,13 +335,19 @@ func copyVerified(ctx context.Context, src, dst string) error {
 	if l := findLink(src); l != "" {
 		return fmt.Errorf("%s is a link or special file, not supported", l)
 	}
-	if err := copyTree(ctx, src, dst, dirSize(src)); err != nil {
+	if err := copyTreeFn(ctx, src, dst, dirSize(src)); err != nil {
 		os.RemoveAll(dst) // ignored: best-effort cleanup, the copy error is returned
 		return err
 	}
 	if err := verifyFn(src, dst); err != nil {
 		os.RemoveAll(dst) // ignored: best-effort cleanup, the verify error is returned
 		return err
+	}
+	if verifyHash {
+		if err := verifyHashes(ctx, src, dst); err != nil {
+			os.RemoveAll(dst) // ignored: best-effort cleanup, the verify error is returned
+			return err
+		}
 	}
 	return nil
 }

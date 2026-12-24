@@ -216,10 +216,10 @@ An unknown field is a warning (probably a typo). See [docs/rules.md](docs/rules.
 ### move
 
 ```text
-cleanvibe move <appdir> <newdir>
+cleanvibe move [--verify-hash] <appdir> <newdir>
 ```
 
-Moves an app folder to another place and leaves a junction at the old path. The app keeps working. On the same drive it renames the folder. On another drive it copies with `robocopy`, verifies the copy, renames the old folder to `<appdir>.cleanvibe-old`, creates the junction, updates the registry `InstallLocation` and removes the backup. The target must be on a local fixed drive with a drive letter. Close the app first. Steps, failures and recovery: [docs/move.md](docs/move.md).
+Moves an app folder to another place and leaves a junction at the old path. The app keeps working. On the same drive it renames the folder. On another drive it copies with `robocopy`, verifies the copy, renames the old folder to `<appdir>.cleanvibe-old`, creates the junction, updates the registry `InstallLocation` and removes the backup. The target must be on a local fixed drive with a drive letter. Close the app first. `--verify-hash` also compares the SHA-256 of every file after a copy to another drive. It is off by default, because it reads all the data twice. All flags, steps, failures and recovery: [docs/move.md](docs/move.md).
 
 ```text
 [1/4] checking space: 1.1 GB needed
@@ -261,7 +261,7 @@ Cleaning rules live in `rules.json`. It is embedded in the program. The file at 
 
 - Windows only. No Linux or macOS build.
 - `move` does not carry hard links (they become full copies). Services and apps that check their own path may break after a move.
-- `move` copies with `robocopy`. It checks file lists, sizes, times and data streams, not hashes.
+- `move` copies with `robocopy`. It checks file lists, sizes, times and data streams. It compares the file content only with `--verify-hash`, which is off by default because it reads all the data twice.
 - `orphans` and `detected` folders are heuristics. They can be wrong.
 - Rules marked `admin` are skipped in a normal terminal.
 - Recycle Bin support covers `detected` folders (`clean --recycle`) and orphan folders (`orphans --clean`). Rules always delete.

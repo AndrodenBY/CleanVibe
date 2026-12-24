@@ -225,12 +225,12 @@ func reportMove(w io.Writer, m *moveReport, fn func() error) (int, error) {
 func moveJSON(w io.Writer, args []string) (int, error) {
 	m, err := parseMoveArgs(args)
 	if err == nil && len(m.pos) != 2 {
-		err = errors.New("usage: cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--json] [--] <appdir> <newdir>")
+		err = errors.New("usage: cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--verify-hash] [--json] [--] <appdir> <newdir>")
 	}
 	if err != nil {
 		return printJSON(w, moveReport{DryRun: m.dryRun, Blockers: []string{}, Warnings: []string{}, Error: err.Error()}, 2, err)
 	}
-	forceMove, keepBackup, updateRegistry = m.force, m.keepBackup, m.updateRegistry
+	forceMove, keepBackup, updateRegistry, verifyHash = m.force, m.keepBackup, m.updateRegistry, m.verifyHash
 	run := move
 	if m.dryRun {
 		run = moveDryRun

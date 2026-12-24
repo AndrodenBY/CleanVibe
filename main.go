@@ -35,7 +35,7 @@ func main() {
 		if len(m.pos) != 2 {
 			usage()
 		}
-		forceMove, keepBackup, updateRegistry = m.force, m.keepBackup, m.updateRegistry
+		forceMove, keepBackup, updateRegistry, verifyHash = m.force, m.keepBackup, m.updateRegistry, m.verifyHash
 		if m.dryRun {
 			err = moveDryRun(m.pos[0], m.pos[1])
 		} else {
@@ -82,11 +82,13 @@ func usage() {
   cleanvibe orphans [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
                                   report AppData folders with no installed app;
                                   --clean --yes sends folders of level good or higher to the Recycle Bin (dry run without --yes)
-  cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--] <appdir> <newdir>
+  cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--verify-hash] [--] <appdir> <newdir>
                                   move app, leave a junction at the old path; flags go anywhere, "--" ends them;
                                   --dry-run prints the checks and planned steps and changes nothing;
                                   --update-registry also rewrites InstallLocation to the new path;
                                   --keep-backup keeps <appdir>.cleanvibe-old after the move (different drive only; doctor --purge-old removes it)
+                                  --verify-hash also compares the SHA-256 of every file after the copy (different drive only);
+                                  off by default, because it reads all the data twice
                                   --force moves even a folder with a driver, auto-start service, AppX package or anti-cheat (warns);
                                   a boot or system service (Start 0/1) always refuses
   cleanvibe corral --scan         list loose files in app roots that belong together (read only)
