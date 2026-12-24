@@ -138,6 +138,7 @@ func serviceRunning(scm windows.Handle, name string) bool {
 // checkNotRunning fails with the list of blockers under dir.
 func checkNotRunning(dir string) error {
 	if b := runningUnder(dir); len(b) > 0 {
+		jsonMove.block(b...)
 		return fmt.Errorf("app is running, close it and retry:\n  %s", strings.Join(b, "\n  "))
 	}
 	return nil

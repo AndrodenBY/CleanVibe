@@ -24,6 +24,9 @@ func main() {
 	case "orphans":
 		err = orphans()
 	case "move":
+		if a, ok := cutJSON(os.Args[2:]); ok {
+			runJSON(moveJSON, a) // does not return
+		}
 		m, perr := parseMoveArgs(os.Args[2:])
 		if perr != nil {
 			fmt.Fprintln(os.Stderr, "error:", perr)
@@ -43,10 +46,16 @@ func main() {
 	case "rules":
 		err = rulesCmd(os.Args[2:])
 	case "undo":
+		if a, ok := cutJSON(os.Args[2:]); ok {
+			runJSON(undoJSON, a)
+		}
 		err = undo(os.Args[2:])
 	case "corral":
 		err = corralCmd(os.Args[2:], os.Stdout)
 	case "doctor":
+		if a, ok := cutJSON(os.Args[2:]); ok {
+			runJSON(doctorJSON, a)
+		}
 		err = doctor(os.Args[2:])
 	default:
 		usage()

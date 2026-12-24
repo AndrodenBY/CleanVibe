@@ -202,9 +202,18 @@ func doctor(args []string) error {
 		if r.State == stDone && (len(fs) == 0 || len(fs) == 1 && fs[0].Kind == dgKept) {
 			fmt.Printf("OK  %s -> %s\n", r.Src, r.Dst)
 		}
+		for _, f := range fs {
+			jsonDoctor.find(f, r.Src, r.Dst)
+		}
 		all = append(all, fs...)
 	}
-	all = append(all, diagnoseCorrals(cs)...)
+	for _, c := range cs { // one corral at a time: a finding needs its root and target
+		fs := diagnoseCorrals([]corralRecord{c})
+		for _, f := range fs {
+			jsonDoctor.find(f, c.Root, filepath.Join(c.Root, c.Name))
+		}
+		all = append(all, fs...)
+	}
 	var bad int
 	for _, f := range all {
 		fmt.Printf("%s  %s\n", f.Kind, f.Msg)
@@ -230,14 +239,23 @@ func doctor(args []string) error {
 			}
 			if !yes {
 				fmt.Println("would remove", f.purge, "(add --yes)")
+				if jsonDoctor != nil {
+					jsonDoctor.WouldRemove = append(jsonDoctor.WouldRemove, f.purge)
+				}
 				continue
 			}
 			if err := os.RemoveAll(f.purge); err != nil {
 				fmt.Printf("could not remove %s: %v\n", f.purge, err)
+				if jsonDoctor != nil {
+					jsonDoctor.Warnings = append(jsonDoctor.Warnings, fmt.Sprintf("could not remove %s: %v", f.purge, err))
+				}
 				bad++
 				continue
 			}
 			fmt.Println("removed", f.purge)
+			if jsonDoctor != nil {
+				jsonDoctor.Removed = append(jsonDoctor.Removed, f.purge)
+			}
 		}
 	}
 	if bad > 0 {
@@ -253,6 +271,9 @@ const staleSuffix = ".cleanvibe-stale"
 // --keep-c removes <dst>. --re-move moves the real folder at <src> again over a fresh <dst>.
 // Either way the old record is retired. Without yes it prints the plan only and takes no lock.
 func resolveClobbered(path string, reMove, force, yes bool) error {
+	if jsonMove != nil {
+		jsonMove.DryRun = !yes
+	}
 	if yes {
 		unlock, err := acquireLock()
 		if err != nil {
@@ -264,6 +285,7 @@ func resolveClobbered(path string, reMove, force, yes bool) error {
 	if err != nil {
 		return err
 	}
+	jsonMove.paths(src, "")
 	rs, err := loadJournal()
 	if err != nil {
 		return err
@@ -271,6 +293,10 @@ func resolveClobbered(path string, reMove, force, yes bool) error {
 	r, err := newestFor(rs, src)
 	if err != nil {
 		return err
+	}
+	jsonMove.record(r)
+	if jsonMove != nil {
+		jsonMove.Mode = "" // the mode of the old move says nothing about this command
 	}
 	var kinds []string
 	for _, f := range diagnose(*r) {
@@ -303,9 +329,13 @@ func resolveClobbered(path string, reMove, force, yes bool) error {
 		if !force {
 			return fmt.Errorf("%s\nnothing was changed; copy what you need to %s, or add --force to lose them", msg, r.Src)
 		}
-		fmt.Println("warning (--force):", msg)
+		if jsonMove != nil {
+			jsonMove.Warnings = append(jsonMove.Warnings, msgs...)
+		} else {
+			fmt.Println("warning (--force):", msg)
+		}
 	}
-	stale := r.Dst + staleSuffix
+	stale, steps := r.Dst+staleSuffix, ""
 	if reMove {
 		if exists(stale) {
 			return fmt.Errorf("%s already exists (an earlier --re-move?); nothing was changed", stale)
@@ -313,13 +343,17 @@ func resolveClobbered(path string, reMove, force, yes bool) error {
 		if old := r.Src + ".cleanvibe-old"; exists(old) { // the new move needs this name for its backup
 			return fmt.Errorf("backup %s exists, remove it first (cleanvibe doctor --purge-old --yes); nothing was changed", old)
 		}
-		fmt.Printf("plan: rename %s -> %s, move %s -> %s again, then remove %s (renamed back if the move fails); the old record becomes retired\n",
+		steps = fmt.Sprintf("rename %s -> %s, move %s -> %s again, then remove %s (renamed back if the move fails); the old record becomes retired",
 			r.Dst, stale, r.Src, r.Dst, stale)
 	} else {
-		fmt.Printf("plan: keep %s (%s), remove %s (%s), the record becomes retired\n", r.Src, human(dirSize(r.Src)), r.Dst, human(dirSize(r.Dst)))
-		if r.Old != "" && exists(r.Old) {
-			fmt.Printf("note: backup %s stays and doctor stops tracking it; remove it by hand if you do not need it\n", r.Old)
-		}
+		steps = fmt.Sprintf("keep %s (%s), remove %s (%s), the record becomes retired", r.Src, human(dirSize(r.Src)), r.Dst, human(dirSize(r.Dst)))
+	}
+	fmt.Println("plan:", steps)
+	if jsonMove != nil {
+		jsonMove.Steps = []string{steps}
+	}
+	if !reMove && r.Old != "" && exists(r.Old) {
+		fmt.Printf("note: backup %s stays and doctor stops tracking it; remove it by hand if you do not need it\n", r.Old)
 	}
 	if !yes {
 		fmt.Println("nothing was changed (add --yes)")
@@ -342,6 +376,7 @@ func resolveClobbered(path string, reMove, force, yes bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := moveCtx(ctx, r.Src, r.Dst); err != nil {
+		jsonMove.record(r) // the old record is still the valid one
 		if rerr := os.Rename(stale, r.Dst); rerr != nil {
 			return fmt.Errorf("%w; could not rename %s back to %s (do it by hand): %v", err, stale, r.Dst, rerr)
 		}
