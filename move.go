@@ -156,6 +156,7 @@ func moveCtx(ctx context.Context, src, dst string) error {
 	jsonMove.record(rec)
 	if rec.Same {
 		fmt.Println("same drive: renaming (no copy)")
+		noteNoHash()
 		if err := rec.save(); err != nil { // journal first: no record, no move
 			return fmt.Errorf("cannot write journal: %w", err)
 		}
@@ -219,8 +220,8 @@ func moveCtx(ctx context.Context, src, dst string) error {
 
 // moveArgs holds the parsed `move` command line.
 type moveArgs struct {
-	dryRun, force, keepBackup, updateRegistry bool
-	pos                                       []string
+	dryRun, force, keepBackup, updateRegistry, verifyHash bool
+	pos                                                   []string
 }
 
 // parseMoveArgs accepts the move flags in any position. "--" ends the flags; after it every
@@ -240,6 +241,8 @@ func parseMoveArgs(a []string) (m moveArgs, err error) {
 			m.keepBackup = true
 		case s == "--update-registry":
 			m.updateRegistry = true
+		case s == "--verify-hash":
+			m.verifyHash = true
 		case strings.HasPrefix(s, "-"):
 			return m, fmt.Errorf("unknown flag %q for move (put \"--\" before a path that starts with -)", s)
 		default:
@@ -296,6 +299,7 @@ func moveDryRun(src, dst string) error {
 	}
 	if same {
 		fmt.Println("mode: rename (same drive, no copy, no extra space)")
+		noteNoHash()
 		printSteps("  %d. %s\n", "journal record",
 			fmt.Sprintf("rename %s -> %s", src, dst), fmt.Sprintf("junction %s -> %s", src, dst), reg)
 		return nil
@@ -320,8 +324,12 @@ func moveDryRun(src, dst string) error {
 	if keepBackup {
 		cleanup = "keep " + old
 	}
+	verify := "verify"
+	if verifyHash {
+		verify = "verify, also the content of every file (SHA-256)"
+	}
 	fmt.Println("mode: copy (different drive)")
-	printSteps("  [%d/4] %s\n", "journal record, rename probe of "+src, fmt.Sprintf("copy %s -> %s and verify", src, dst),
+	printSteps("  [%d/4] %s\n", "journal record, rename probe of "+src, fmt.Sprintf("copy %s -> %s and %s", src, dst, verify),
 		fmt.Sprintf("rename %s -> %s, junction %s -> %s", src, old, src, dst), reg+", "+cleanup)
 	return nil
 }
@@ -333,6 +341,13 @@ func noLeftover(src string) error {
 		return fmt.Errorf("%s already exists (a backup of an earlier move?); check it, then rename or remove it and retry; nothing was changed", old)
 	}
 	return nil
+}
+
+// noteNoHash says that --verify-hash has no effect on a same-drive move.
+func noteNoHash() {
+	if verifyHash {
+		fmt.Println("note: --verify-hash: same drive, nothing is copied and no hash is computed")
+	}
 }
 
 func printSteps(format string, steps ...string) {

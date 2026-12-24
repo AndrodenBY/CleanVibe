@@ -1,7 +1,7 @@
 # How `move` works
 
 ```text
-cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--] <appdir> <newdir>
+cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--verify-hash] [--] <appdir> <newdir>
 cleanvibe undo [<appdir>]
 ```
 
@@ -20,7 +20,7 @@ cleanvibe undo [<appdir>]
 
 ## Flags and dry run
 
-The flags `--dry-run`, `--force`, `--update-registry` and `--keep-backup` can go before, between or after the two paths. `--` ends the flags: every argument after it is a path. Before `--`, an argument that starts with `-` and is no known flag stops the command with "unknown flag" (exit 2). A wrong number of paths prints the usage (exit 2).
+The flags `--dry-run`, `--force`, `--update-registry`, `--keep-backup` and `--verify-hash` can go before, between or after the two paths. `--` ends the flags: every argument after it is a path. Before `--`, an argument that starts with `-` and is no known flag stops the command with "unknown flag" (exit 2). A wrong number of paths prints the usage (exit 2).
 
 `move --dry-run` runs the read-only checks and prints the plan. It does not take the lock, does not repair unfinished moves, does not probe the rename and writes no journal record. It copies, renames and links nothing. It:
 
@@ -48,7 +48,8 @@ If the rename fails (a file is in use), the move is marked `rolledback`. If the 
 | 1 | Check free space: size of the source plus 5 percent must fit on the target drive. | `copying` |
 | 1b | Probe: rename the source to `<appdir>.cleanvibe-probe` and back at once. If the first rename fails (a file is in use), the move stops here with "app is in use", before any copy. | `copying` |
 | 2 | Copy with `robocopy /E /COPYALL /DCOPY:DAT /R:1 /W:1 /XJ /NP /NFL /NDL`. Without admin rights `/COPY:DATS` is used and a note is printed. A progress line prints about every few seconds. Ctrl+C cancels. | `copying` |
-| 2b | Verify: the relative paths, file sizes and file modification times (second resolution, folder times ignored) of source and target must be equal. A source that contains a link is refused before the copy, because `/XJ` would skip it. On a mismatch the partial target is removed. | `copied` |
+| 2b | Verify: the relative paths, file sizes and file modification times (second resolution, folder times ignored) of source and target must be equal. A source that contains a link is refused before the copy, because `/XJ` would skip it. On a mismatch the partial target is removed. | `copying` |
+| 2c | Only with `--verify-hash`: compare the SHA-256 of every file in source and target (see "Content check"). Ctrl+C cancels. | `copied` |
 | 3 | Rename the source to `<appdir>.cleanvibe-old`. This fails if any file inside is in use. Ctrl+C is ignored from here. | `renamed` |
 | 3b | Create a junction at the old path that points to the target. | `linked` |
 | 4 | Registry: for each uninstall entry whose `InstallLocation` is the old path, save the entry and its old value in the journal. By default the value is not changed, the junction is the single source of truth. With `move --update-registry` the new path is written as well. Then delete the `.cleanvibe-old` backup. | `done` |
@@ -97,7 +98,7 @@ A backup kept with `move --keep-backup` is removed by undo after the copy back s
 
 - **Services.** A service whose `ImagePath` points into the folder keeps the old path. The junction makes it work. If Windows starts the service before the drive is ready, it fails. `move` refuses while such a service runs. It does not edit service paths.
 - **Hard links.** Robocopy copies a hard link as a normal file. Links between files are lost. `move` counts hard-linked files before the copy, prints the extra size, adds it to the space check and continues (it never refuses). Files it cannot open are counted as unknown.
-- **Alternate data streams.** Robocopy copies them. Verify compares the stream names and sizes of each file. Streams on folders are not compared.
+- **Alternate data streams.** Robocopy copies them. Verify compares the stream names and sizes of each file, not their content (also with `--verify-hash`). Streams on folders are not compared.
 - **ACLs and owner.** DACL, attributes and times are copied. Owner and audit entries are copied only when you run as admin.
 - **Apps that check their own path.** Some apps read the real path (not the junction) and compare it with a stored value. Some licence checks and updaters do this. Use `undo` if the app complains.
 - **Other registry keys.** By default no registry value is changed. With `--update-registry` only `InstallLocation` of uninstall entries is changed. Shortcuts, App Paths, file associations and `Run` keys keep the old path and rely on the junction.
@@ -116,6 +117,18 @@ A backup kept with `move --keep-backup` is removed by undo after the copy back s
 `move`, `undo`, the crash recovery, `clean --yes` and `orphans --clean --yes` take an exclusive `LockFileEx` lock on `cleanvibe.lock`, in the same folder as the journal. A second run stops at once with "another cleanvibe move or undo is running" and exit code 1. It does not read or write the journal. Windows frees the lock when the process ends, so a killed run never leaves it stuck. The next run gets the lock and recovers the record. The PID check in recovery stays as a second guard. `apps`, `scan`, `rules` and all dry runs (`clean` and `orphans` without `--yes`) take no lock and never start a recovery.
 
 A long move therefore makes `clean --yes` and `orphans --clean --yes` fail fast with the same message and exit code 1. They delete nothing in that case. Run them again after the move ends. A second `clean --yes` in another window fails the same way.
+
+## Content check
+
+`cleanvibe move --verify-hash <appdir> <newdir>` reads every file in the source and in the target after the copy, computes a SHA-256 hash of each and compares them. The source is renamed only when all are equal. The check is off by default, because it reads all the data twice. Without it, a copy with the same name, size and time but other bytes passes.
+
+- All files are equal: `content verified: SHA-256 of <n> files is equal` prints and the move goes on.
+- A file differs, or cannot be read in the source or in the target: the message names it, the target is removed, the source is untouched, the state is `rolledback`. After 5 problems no more files are read.
+- Ctrl+C during the check has the same result as Ctrl+C during the copy.
+- On the same drive nothing is copied. The move prints a note and computes no hash.
+- With `--dry-run` the copy step in the plan names the content check. No file is hashed.
+
+Limits: the content of alternate data streams is not hashed (their names and sizes are compared). Windows can serve the reads from its file cache, so the check proves what Windows returns after the copy, not what a failing disk holds later. `undo` copies back without the content check.
 
 ## Keeping the backup
 
