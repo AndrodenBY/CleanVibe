@@ -11,7 +11,7 @@ import (
 )
 
 // scanCountFn is nil in production. Benchmarks set it to count each folder opened (dir=true)
-// and each file visited by dirSize, clDetectItems and clean's eat.
+// and each file visited by dirSize, diskSize, clDetectItems and clean's eat.
 var scanCountFn func(dir bool)
 
 func scanTick(dir bool) {
@@ -20,6 +20,8 @@ func scanTick(dir bool) {
 	}
 }
 
+// dirSize is the logical size of p: what a copy to another drive can need. move uses it.
+// The listing commands use diskSize.
 func dirSize(p string) (n int64) {
 	filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
 		if err == nil && (d.IsDir() || d.Type().IsRegular()) {
@@ -38,7 +40,7 @@ func dirSize(p string) (n int64) {
 // sizeWorkers bounds the walks that run at once in pool (CV-SCAN-4).
 const sizeWorkers = 8
 
-var dirSizeFn = dirSize // tests count walks through it
+var dirSizeFn = diskSize // tests count walks through it
 
 // pool runs fn(0..n-1) with at most sizeWorkers calls at once and returns when all are done.
 func pool(n int, fn func(i int)) {
@@ -55,9 +57,9 @@ func pool(n int, fn func(i int)) {
 	wg.Wait()
 }
 
-// dirSizes sizes each folder once (paths compared without case) in the pool.
+// dirSizes measures the on-disk size of each folder once (paths compared without case) in the pool.
 // out[i] is the size of paths[i]. Listing commands only: move must keep calling dirSize,
-// because it measures folders that change during the run.
+// because it needs the logical size and measures folders that change during the run.
 func dirSizes(paths []string) []int64 {
 	idx := map[string]int{}
 	var uniq []string

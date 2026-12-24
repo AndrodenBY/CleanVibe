@@ -120,13 +120,13 @@ func orphansClean(w io.Writer, res []orphan, yes, userdata bool) {
 			} else {
 				verb = "recycled"
 				done++
-				bytes += o.Size
+				bytes += o.disk()
 			}
 		} else {
 			done++
-			bytes += o.Size
+			bytes += o.disk()
 		}
-		fmt.Fprintf(w, "%-13s %10s  %s%s\n", verb, human(o.Size), o.Path, note)
+		fmt.Fprintf(w, "%-13s %10s  %s%s\n", verb, human(o.disk()), o.Path, note)
 		fmt.Fprintf(w, "              %s / %s\n", o.Evidence, o.Class)
 		var why []string
 		for _, r := range o.Recs {

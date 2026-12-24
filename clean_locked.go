@@ -172,10 +172,10 @@ func clReclaimable(name string) bool {
 // locked handles a file that cannot be deleted because it is in use.
 // Reclaim empties it now, for log-like files only (clReclaimable). OnReboot queues its deletion. When neither works it counts as locked.
 func (o *clOpts) locked(par *os.Root, p string, fi fs.FileInfo, st *clStats) {
-	done := false
+	done, size := false, onDisk(p, fi, fileAttrs(fi)) // read before the file is emptied
 	if o.Reclaim && clReclaimable(p) && clTruncateFn(par, filepath.Base(p)) == nil {
 		st.Reclaimed++
-		st.Size += fi.Size()
+		st.Size += size
 		done = true
 	}
 	if o.OnReboot {

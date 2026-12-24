@@ -29,11 +29,12 @@ type clOpts struct {
 	Recycle   bool      // send files to the Recycle Bin instead of deleting
 	batch     []clBatched
 	dirs      map[string]fs.FileInfo // identity of each folder that has files in batch
+	holes     map[string]int64       // batched file: logical minus on-disk size, when they differ
 }
 
 type clBatched struct {
 	path string
-	size int64
+	size int64 // logical: the quota guard needs the larger number (CV-SCAN-6)
 }
 
 type clStats struct {
@@ -66,14 +67,10 @@ func (a *clStats) add(b clStats) {
 
 // clIsLink reports a junction, symlink or other reparse point.
 // Go 1.27 reports a junction as ModeIrregular; the attribute check is the backstop.
-func clIsLink(fi fs.FileInfo) bool {
-	if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-		return true
-	}
-	if a, ok := fi.Sys().(*syscall.Win32FileAttributeData); ok {
-		return a.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
-	}
-	return false
+func clIsLink(fi fs.FileInfo) bool { return clLinkAttrs(fi, fileAttrs(fi)) }
+
+func clLinkAttrs(fi fs.FileInfo, attrs uint32) bool {
+	return fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || attrs&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 func clLockedErr(err error) bool {
@@ -170,8 +167,9 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 	if o.skip(p, st) {
 		return
 	}
+	attrs := fileAttrs(fi)
 	switch {
-	case clIsLink(fi):
+	case clLinkAttrs(fi, attrs):
 		st.Links++
 		if !o.Dry {
 			if err := par.Remove(filepath.Base(p)); err != nil {
@@ -211,10 +209,11 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 			st.Recent++
 			return
 		}
+		size := onDisk(p, fi, attrs) // read before the delete
 		switch {
 		case o.Dry:
 		case o.Recycle:
-			if err := o.queue(par, p, fi); err != nil {
+			if err := o.queue(par, p, fi, size); err != nil {
 				st.fail(p, err)
 			}
 			return
@@ -228,13 +227,13 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 				return
 			}
 		}
-		st.Size += fi.Size()
+		st.Size += size
 		st.Files++
 	}
 }
 
-// queue adds p to the Recycle Bin batch and notes which folder it is in.
-func (o *clOpts) queue(par *os.Root, p string, fi fs.FileInfo) error {
+// queue adds p to the Recycle Bin batch and notes which folder it is in. size is its size on disk.
+func (o *clOpts) queue(par *os.Root, p string, fi fs.FileInfo, size int64) error {
 	d := filepath.Dir(p)
 	if o.dirs[d] == nil {
 		id, err := par.Stat(".")
@@ -245,6 +244,12 @@ func (o *clOpts) queue(par *os.Root, p string, fi fs.FileInfo) error {
 			o.dirs = map[string]fs.FileInfo{}
 		}
 		o.dirs[d] = id
+	}
+	if h := fi.Size() - size; h != 0 {
+		if o.holes == nil {
+			o.holes = map[string]int64{}
+		}
+		o.holes[p] = h
 	}
 	o.batch = append(o.batch, clBatched{p, fi.Size()})
 	return nil
@@ -292,7 +297,7 @@ func (o *clOpts) flush(st *clStats) {
 			continue
 		}
 		for _, b := range part {
-			st.Size += b.size
+			st.Size += b.size - o.holes[b.path]
 			st.Files++
 		}
 	}

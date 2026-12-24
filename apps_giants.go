@@ -65,8 +65,8 @@ var giantBaseFn = func(base string) string {
 	return os.Getenv(base)
 }
 
-// giantSizeFn is a seam for tests (a fake 2 GB folder). dirSize of a file is the size of that file.
-var giantSizeFn = dirSize
+// giantSizeFn is a seam for tests (a fake 2 GB folder). diskSize of a file is the size of that file.
+var giantSizeFn = diskSize
 
 func giants() []giant {
 	var res []giant

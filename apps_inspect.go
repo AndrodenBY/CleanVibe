@@ -92,7 +92,7 @@ func inspectFolders(ix *ownerIndex, a appInfo) (res []inspectFolder) {
 	add := func(role string, fs []inspectFolder, roaming bool) {
 		for _, f := range fs {
 			facts := gatherFacts(f.Path)
-			f.Size = facts.Size
+			f.Size = facts.Disk
 			f.Role = role
 			if cls := classify(f.Path, roaming, facts); cls == clsCache {
 				f.Role, f.Cleanable = rolCache, true
