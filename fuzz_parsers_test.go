@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"cleanvibe/internal/vdf"
+
+	"cleanvibe/internal/safefs"
 )
 
 // CV-QA-7: was FuzzVDF.
@@ -41,11 +43,11 @@ func FuzzMove_JournalReader(f *testing.F) {
 	for _, s := range []string{``, `[]`, `null`, `[{"id":"1","src":"a","dst":"b","state":"done","pid":1}]`, `[{"reg":[{}]}]`, `{`, `[1,2]`} {
 		f.Add([]byte(s))
 	}
-	old := journalPath
-	f.Cleanup(func() { journalPath = old })
+	old := safefs.Opts.JournalPath
+	f.Cleanup(func() { safefs.Opts.JournalPath = old })
 	f.Fuzz(func(t *testing.T, b []byte) {
 		p := fuzzFile(t, b)
-		journalPath = func() string { return p }
+		safefs.Opts.JournalPath = func() string { return p }
 		rs, err := loadJournal()
 		if err != nil && rs != nil {
 			t.Fatal("records returned with an error")

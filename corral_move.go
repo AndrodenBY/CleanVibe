@@ -11,10 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"cleanvibe/internal/safefs"
 )
 
 // CV-CORRAL-2: corral --yes moves the items of one cluster into <root>\<App>\, corral --undo moves them back.
-// The transaction lives in corrals.json (own journal, written with WriteJSONAtomic). It is written before
+// The transaction lives in corrals.json (own journal, written with safefs.WriteJSONAtomic). It is written before
 // the first rename and lists every item, so undo, recovery and a later --heal need nothing but the journal.
 
 // Corral record states. done, undone and rolledback are final.
@@ -37,7 +39,7 @@ func loadCorrals() ([]corralRecord, error) {
 			return
 		}
 		if err = json.Unmarshal(b, &rs); err != nil {
-			err = &damagedError{err}
+			err = &safefs.DamagedError{Err: err}
 		}
 		return
 	}
@@ -45,7 +47,7 @@ func loadCorrals() ([]corralRecord, error) {
 	if err == nil || errors.Is(err, os.ErrNotExist) {
 		return rs, nil
 	}
-	var de *damagedError
+	var de *safefs.DamagedError
 	if !errors.As(err, &de) {
 		return nil, err // a read error, not a damaged file: the .bak is one write behind
 	}
@@ -71,7 +73,7 @@ func (c *corralRecord) save() error {
 		rs = append(rs, *c)
 	}
 	b, _ := json.MarshalIndent(rs, "", "  ")
-	return WriteJSONAtomic(corralsPath(), b)
+	return safefs.WriteJSONAtomic(corralsPath(), b)
 }
 
 // set changes the state and saves. A failed save is a warning: the work itself must not stop half way.

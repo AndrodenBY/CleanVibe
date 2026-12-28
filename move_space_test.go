@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"cleanvibe/internal/safefs"
 )
 
 // CV-QA-7: was TestT1_P1_NeedBytes.
@@ -84,7 +86,7 @@ func TestMove_T1_N1_OneByteShort(t *testing.T) {
 // CV-QA-7: was TestT1_N2_FreeSpaceReadError.
 func TestMove_T1_N2_FreeSpaceReadError(t *testing.T) {
 	isolate(t)
-	freeBytes = func(string) (int64, error) { return 0, errors.New("boom") }
+	safefs.Opts.FreeBytes = func(string) (int64, error) { return 0, errors.New("boom") }
 	err := checkSpace(t.TempDir(), 1)
 	if err == nil {
 		t.Fatal("expected error")

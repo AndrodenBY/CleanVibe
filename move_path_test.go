@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -106,9 +108,9 @@ func TestMove_10_AC4_TildeFolderAllowed(t *testing.T) {
 
 // CV-QA-7: was TestMove10_AC5_UnresolvablePathRefused.
 func TestMove_10_AC5_UnresolvablePathRefused(t *testing.T) {
-	old := finalPathFn
-	t.Cleanup(func() { finalPathFn = old })
-	finalPathFn = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
+	old := safefs.Opts.FinalPath
+	t.Cleanup(func() { safefs.Opts.FinalPath = old })
+	safefs.Opts.FinalPath = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
 	err := pathRules(`C:\apps\x`, `D:\x`)
 	if err == nil || !strings.Contains(err.Error(), "cannot resolve") {
 		t.Fatalf("got %v", err)

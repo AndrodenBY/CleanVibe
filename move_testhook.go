@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"cleanvibe/internal/safefs"
 )
 
 // Test hooks for the end-to-end tests. They read three environment variables.
@@ -23,7 +25,7 @@ func init() {
 	}
 	if v := os.Getenv("CLEANVIBE_FAKE_FREE"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			freeBytes = func(string) (int64, error) { return n, nil }
+			safefs.Opts.FreeBytes = func(string) (int64, error) { return n, nil }
 		}
 	}
 }

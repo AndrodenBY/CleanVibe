@@ -13,6 +13,8 @@ import (
 	"testing"
 	"unicode"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -259,7 +261,7 @@ func TestShared_ReportFailedPart(t *testing.T) {
 		t.Fatal(err)
 	}
 	journal, _ := os.ReadFile(journalPath())
-	free := freeBytes
+	free := safefs.Opts.FreeBytes
 	for _, c := range []struct {
 		name string
 		part int
@@ -268,13 +270,13 @@ func TestShared_ReportFailedPart(t *testing.T) {
 	}{
 		{"moves.json", 5, "is damaged", func() { os.WriteFile(journalPath(), []byte("{broken"), 0o644) }},
 		{"corrals.json", 5, "is damaged", func() { os.WriteFile(corralsPath(), []byte("{broken"), 0o644) }},
-		{"free space", 0, "no drive", func() { freeBytes = func(string) (int64, error) { return 0, errors.New("no drive") } }},
+		{"free space", 0, "no drive", func() { safefs.Opts.FreeBytes = func(string) (int64, error) { return 0, errors.New("no drive") } }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			defer func() {
 				os.WriteFile(journalPath(), journal, 0o644)
 				os.Remove(corralsPath())
-				freeBytes = free
+				safefs.Opts.FreeBytes = free
 			}()
 			c.set()
 			before := state()

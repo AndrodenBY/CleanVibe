@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -189,6 +191,22 @@ func TestClean_DeniedStopsDelete(t *testing.T) {
 	}
 }
 
+// The walk checks the deny list for each entry too, not only for the root of a rule (mutation M1).
+func TestClean_DeniedEntryInWalk(t *testing.T) {
+	d := t.TempDir()
+	clWrite(t, filepath.Join(d, "a.txt"), "x")
+	fi, err := os.Lstat(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clSetenv(t, "LOCALAPPDATA", d)
+	var st clStats
+	(&clOpts{Dry: true}).eat(nil, d, fi, &st, true)
+	if st.Denied != 1 || st.Files != 0 {
+		t.Errorf("%+v", st)
+	}
+}
+
 // CV-QA-7: was TestKeepList.
 func TestClean_KeepList(t *testing.T) { // CV-CLEAN-1 AC4
 	root := t.TempDir()
@@ -357,14 +375,17 @@ func TestClean_RootViaAncestorJunctionDenied(t *testing.T) { // AC2, AC3
 func TestClean_RootUnresolvableSkipped(t *testing.T) { // AC4
 	root := t.TempDir()
 	clWrite(t, filepath.Join(root, "a.txt"), "x")
-	old := finalPathFn
-	finalPathFn = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
-	defer func() { finalPathFn = old }()
+	old := safefs.Opts.FinalPath
+	safefs.Opts.FinalPath = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
+	defer func() { safefs.Opts.FinalPath = old }()
 	st := (&clItem{Paths: []string{root}, mode: "dir"}).run(false, false, nil)
 	if st.Files != 0 || st.Errors != 1 || !clExists(filepath.Join(root, "a.txt")) {
 		t.Errorf("unresolvable root not skipped and counted: %+v", st)
 	}
 }
+
+// clCanonUnder is the lexical compare of the keep list.
+func clCanonUnder(p, root string) bool { return clKept(p, []string{root}) }
 
 func TestClean_CanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction resolves to its drive-letter target, a plain path to itself
 	base := t.TempDir()
@@ -382,60 +403,11 @@ func TestClean_CanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction r
 	}
 }
 
-// clDenyVars are the env vars clBuildDeny reads.
-var clDenyVars = []string{"USERPROFILE", "SystemDrive", "PUBLIC", "ProgramData", "APPDATA", "LOCALAPPDATA",
-	"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "WINDIR"}
-
 // clSetenv is t.Setenv for a variable the deny table reads (CV-CLEAN-17): the table is rebuilt now,
 // and again after the old value comes back.
 func clSetenv(t testing.TB, k, v string) {
 	t.Helper()
-	t.Cleanup(clResetDeny) // registered before t.Setenv, so it runs after t.Setenv restores k
+	t.Cleanup(safefs.ResetDeny) // registered before t.Setenv, so it runs after t.Setenv restores k
 	t.Setenv(k, v)
-	clResetDeny()
-}
-
-func TestClean_DenyTableFollowsSetenv(t *testing.T) { // CV-CLEAN-17 AC3
-	real := os.Getenv("LOCALAPPDATA")
-	a, b := t.TempDir(), t.TempDir()
-	if !clDenied(real) {
-		t.Fatal("real LOCALAPPDATA not denied")
-	}
-	t.Run("set", func(t *testing.T) {
-		clSetenv(t, "LOCALAPPDATA", a)
-		if !clDenied(a) || clDenied(b) {
-			t.Fatalf("after set to a: a=%v b=%v", clDenied(a), clDenied(b))
-		}
-		clSetenv(t, "LOCALAPPDATA", b)
-		if clDenied(a) || !clDenied(b) {
-			t.Fatalf("after set to b: a=%v b=%v", clDenied(a), clDenied(b))
-		}
-	})
-	if clDenied(b) || !clDenied(real) {
-		t.Errorf("table not rebuilt after restore: b=%v real=%v", clDenied(b), clDenied(real))
-	}
-}
-
-func TestClean_DenyTableSkipsEmptyEnv(t *testing.T) { // CV-CLEAN-17 AC4
-	for _, v := range []string{"", ".", `C:\`, "C:"} {
-		t.Run(v, func(t *testing.T) {
-			for _, k := range clDenyVars {
-				clSetenv(t, k, v)
-			}
-			tab := clDenyRoots()
-			for _, r := range append(append(append([]string{tab.win}, tab.exact...), tab.trees...), tab.allow...) {
-				if r != "" && (len(r) <= 3 || strings.HasPrefix(r, ".")) {
-					t.Errorf("table holds %q", r)
-				}
-			}
-			for _, p := range []string{`C:\`, `D:\`, `C:`, "relative", "", "."} {
-				if !clDenied(p) {
-					t.Errorf("%q allowed with env %q", p, v)
-				}
-			}
-			if clDenied(`C:\cvtest\a`) { // nothing else is protected: the table is empty, not broken
-				t.Errorf("plain path denied with env %q", v)
-			}
-		})
-	}
+	safefs.ResetDeny()
 }

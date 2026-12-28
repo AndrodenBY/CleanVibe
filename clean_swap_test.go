@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -142,9 +144,9 @@ func TestClean_SwapAfterList(t *testing.T) { // AC2
 // swapAtDenyCheck runs fn right after the deny check resolved the rule path.
 func swapAtDenyCheck(t *testing.T, fn func()) {
 	t.Helper()
-	old, done := finalPathFn, false
-	t.Cleanup(func() { finalPathFn = old })
-	finalPathFn = func(p string) (string, error) {
+	old, done := safefs.Opts.FinalPath, false
+	t.Cleanup(func() { safefs.Opts.FinalPath = old })
+	safefs.Opts.FinalPath = func(p string) (string, error) {
 		s, err := old(p)
 		if !done {
 			done = true
@@ -192,9 +194,9 @@ func TestClean_SwapBackBeforeDenyCheck(t *testing.T) { // AC3
 		t.Fatal(err)
 	}
 	clJunction(t, work, win)
-	old, done := finalPathFn, false
-	t.Cleanup(func() { finalPathFn = old })
-	finalPathFn = func(p string) (string, error) {
+	old, done := safefs.Opts.FinalPath, false
+	t.Cleanup(func() { safefs.Opts.FinalPath = old })
+	safefs.Opts.FinalPath = func(p string) (string, error) {
 		if !done { // the junction leaves before the deny check resolves the path
 			done = true
 			if err := os.Remove(work); err != nil {
@@ -268,8 +270,8 @@ func TestClean_SwapLockedReboot(t *testing.T) { // AC4: swapped after the parent
 		_, sub, victim := swapSetup(t)
 		par, p := openSub(t, sub), filepath.Join(sub, "f.log")
 		fi, _ := os.Lstat(p)
-		old, done := finalPathFn, !swap
-		finalPathFn = func(s string) (string, error) {
+		old, done := safefs.Opts.FinalPath, !swap
+		safefs.Opts.FinalPath = func(s string) (string, error) {
 			if !done {
 				done = true
 				swapNow(t, sub, victim)
@@ -278,7 +280,7 @@ func TestClean_SwapLockedReboot(t *testing.T) { // AC4: swapped after the parent
 		}
 		var st clStats
 		(&clOpts{OnReboot: true}).locked(par, p, fi, &st)
-		finalPathFn = old
+		safefs.Opts.FinalPath = old
 		if swap && (len(*q) != 0 || st.Locked != 1 || len(st.Msgs) != 1) || !swap && len(*q) != 1 {
 			t.Errorf("swap=%v: queue=%v %+v", swap, *q, st)
 		}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -32,7 +34,7 @@ func TestMove_LockPathNextToJournal(t *testing.T) {
 	if got, want := lockPath(), filepath.Join(filepath.Dir(journalPath()), "cleanvibe.lock"); got != want {
 		t.Fatalf("lock %s, want %s", got, want)
 	}
-	if filepath.Dir(lockPath()) == filepath.Dir(defaultJournalPath()) {
+	if filepath.Dir(lockPath()) == filepath.Dir(safefs.DefaultJournalPath()) {
 		t.Fatal("tests would use the real lock folder")
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"cleanvibe/internal/safefs"
 )
 
 // lockedFile makes a file in a temp folder that Windows refuses to delete (handle held open).
@@ -171,14 +173,14 @@ func TestClean_OnRebootHardening(t *testing.T) {
 	t.Run("AC1 queued name is the resolved one, not the typed one", func(t *testing.T) {
 		_, q := fakeLockFns(t)
 		p := lockedFile(t, 5)
-		old := finalPathFn
-		finalPathFn = func(s string) (string, error) {
+		old := safefs.Opts.FinalPath
+		safefs.Opts.FinalPath = func(s string) (string, error) {
 			if s != p { // the profile root keeps its own name
 				return old(s)
 			}
 			return filepath.Join(filepath.Dir(s), "REAL.log"), nil
 		}
-		t.Cleanup(func() { finalPathFn = old })
+		t.Cleanup(func() { safefs.Opts.FinalPath = old })
 		lockedEat(t, p, clOpts{OnReboot: true})
 		if len(*q) != 1 || filepath.Base((*q)[0]) != "REAL.log" {
 			t.Errorf("%v", *q)

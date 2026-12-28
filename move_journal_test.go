@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -52,7 +54,7 @@ func TestMove_T4_P2_LoadMissingJournal(t *testing.T) {
 func TestMove_T4_P3_SaveCreatesFolderNoTmpLeft(t *testing.T) {
 	isolate(t)
 	p := filepath.Join(t.TempDir(), "x", "y", "moves.json")
-	journalPath = func() string { return p }
+	safefs.Opts.JournalPath = func() string { return p }
 	if err := newRecord("a", "b", false).save(); err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +546,7 @@ func TestMove_T4_N11_JournalNotWritable(t *testing.T) {
 	root, src, dst := plan(t)
 	blocker := filepath.Join(root, "file")
 	os.WriteFile(blocker, nil, 0o644)
-	journalPath = func() string { return filepath.Join(blocker, "moves.json") }
+	safefs.Opts.JournalPath = func() string { return filepath.Join(blocker, "moves.json") }
 	for _, cross := range []bool{false, true} {
 		if cross {
 			crossVol(t)
@@ -555,6 +557,26 @@ func TestMove_T4_N11_JournalNotWritable(t *testing.T) {
 		}
 		if exists(dst) || !intact(src) || exists(src+".cleanvibe-old") {
 			t.Fatal("state changed")
+		}
+	}
+}
+
+// The lock file works but the journal write fails: nothing moves (mutation M10).
+func TestMove_JournalWriteFailsNothingMoves(t *testing.T) {
+	for _, cross := range []bool{false, true} {
+		isolate(t)
+		if cross {
+			crossVol(t)
+		}
+		_, src, dst := plan(t)
+		_, restore := fakeReplace(99, windows.ERROR_ACCESS_DENIED)
+		err := move(src, dst)
+		restore()
+		if err == nil || !strings.Contains(err.Error(), "cannot write journal") {
+			t.Fatalf("cross=%v got %v", cross, err)
+		}
+		if exists(dst) || !intact(src) || exists(src+".cleanvibe-old") {
+			t.Fatalf("cross=%v state changed", cross)
 		}
 	}
 }
@@ -640,7 +662,7 @@ func TestMove_T4_N18_SetStateSaveFailureIsWarning(t *testing.T) {
 	isolate(t)
 	blocker := filepath.Join(t.TempDir(), "file")
 	os.WriteFile(blocker, nil, 0o644)
-	journalPath = func() string { return filepath.Join(blocker, "moves.json") }
+	safefs.Opts.JournalPath = func() string { return filepath.Join(blocker, "moves.json") }
 	r := newRecord("a", "b", false)
 	out := captureOut(func() { r.set(stDone) })
 	contains(t, out, "warning: could not write journal")
@@ -741,7 +763,7 @@ func TestMove_15AC1_BakNotOverwrittenByDamagedMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeRaw(t, p, "{broken")
-	if err := WriteJSONAtomic(p, []byte("[]")); err != nil {
+	if err := safefs.WriteJSONAtomic(p, []byte("[]")); err != nil {
 		t.Fatal(err)
 	}
 	if rs, err := parseJournal(p + ".bak"); err != nil || len(rs) != 1 {
@@ -850,10 +872,10 @@ func TestMove_15AC4_StaleTmp(t *testing.T) {
 
 func fakeReplace(failures int, code error) (calls *int, restore func()) {
 	n := 0
-	orig := moveFileEx
-	moveFileEx = func(from, to *uint16, flags uint32) error {
+	orig := safefs.Opts.MoveFileEx
+	safefs.Opts.MoveFileEx = func(from, to *uint16, flags uint32) error {
 		n++
-		if flags != replaceFlags {
+		if flags != windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH {
 			return errors.New("wrong flags")
 		}
 		if n <= failures {
@@ -861,7 +883,7 @@ func fakeReplace(failures int, code error) (calls *int, restore func()) {
 		}
 		return orig(from, to, flags)
 	}
-	return &n, func() { moveFileEx = orig }
+	return &n, func() { safefs.Opts.MoveFileEx = orig }
 }
 
 func tmpLeft(t *testing.T, p string) bool {
@@ -875,7 +897,7 @@ func TestMove_15AC5_TransientAccessDeniedRetries(t *testing.T) {
 		isolate(t)
 		p := journalPath()
 		calls, restore := fakeReplace(2, code)
-		err := WriteJSONAtomic(p, []byte(`["new"]`))
+		err := safefs.WriteJSONAtomic(p, []byte(`["new"]`))
 		restore()
 		if err != nil || *calls != 3 {
 			t.Fatalf("%v: err=%v calls=%d", code, err, *calls)
@@ -893,7 +915,7 @@ func TestMove_15AC6_AllAttemptsFail(t *testing.T) {
 	calls, restore := fakeReplace(100, windows.ERROR_ACCESS_DENIED)
 	defer restore()
 	start := time.Now()
-	err := WriteJSONAtomic(p, []byte(`["new"]`))
+	err := safefs.WriteJSONAtomic(p, []byte(`["new"]`))
 	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) || *calls != 5 {
 		t.Fatalf("err=%v calls=%d", err, *calls)
 	}
@@ -910,7 +932,7 @@ func TestMove_15OtherErrorNotRetried(t *testing.T) {
 	p := journalPath()
 	calls, restore := fakeReplace(100, windows.ERROR_DISK_FULL)
 	defer restore()
-	if err := WriteJSONAtomic(p, []byte(`[]`)); err == nil || *calls != 1 {
+	if err := safefs.WriteJSONAtomic(p, []byte(`[]`)); err == nil || *calls != 1 {
 		t.Fatalf("err=%v calls=%d", err, *calls)
 	}
 	if tmpLeft(t, p) {

@@ -10,10 +10,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"cleanvibe/internal/safefs"
 
 	"golang.org/x/sys/windows"
 )
@@ -334,102 +335,10 @@ func (o *clOpts) flush(st *clStats) {
 
 // ---- deny list ----
 
-var clWinAllow = []string{"Temp", "SoftwareDistribution", "SoftwareDistribution.old", "Minidump", "Prefetch", "Logs", "LiveKernelReports", "memory.dmp"}
+// The deny list is in internal/safefs (CV-GO-8).
 
-// clDenyTable holds the protected roots in the clNorm form. CV-CLEAN-17: built once, not per file.
-type clDenyTable struct {
-	exact []string // denied, with every parent
-	trees []string // denied as whole trees (Program Files, .ssh)
-	win   string   // denied as a tree except allow; "" when WINDIR is unusable
-	allow []string // WINDIR subfolders from clWinAllow
-}
-
-var clDenyTab atomic.Pointer[clDenyTable]
-
-// clResetDeny drops the table: the next clDenied call reads the env vars again.
-func clResetDeny() { clDenyTab.Store(nil) }
-
-func clDenyRoots() *clDenyTable {
-	if t := clDenyTab.Load(); t != nil {
-		return t
-	}
-	t := clBuildDeny()
-	clDenyTab.Store(t)
-	return t
-}
-
-func clBuildDeny() *clDenyTable {
-	env := func(k string) string { return clNorm(os.Getenv(k)) }   // same form as p: 8.3 expanded
-	valid := func(s string) bool { return s != "." && len(s) > 3 } // empty, "." or a drive root never goes in
-	t := &clDenyTable{}
-	prof := env("USERPROFILE")
-	exact := []string{env("SystemDrive") + `\`, env("PUBLIC"), env("ProgramData"), env("APPDATA"), env("LOCALAPPDATA"), filepath.Dir(env("LOCALAPPDATA"))}
-	if valid(prof) {
-		exact = append(exact, prof)
-		for _, s := range []string{"Documents", "Desktop", "Downloads", "Pictures", "Videos", "Music", "OneDrive", "AppData"} {
-			exact = append(exact, strings.ToLower(filepath.Join(prof, s)))
-		}
-		t.trees = append(t.trees, strings.ToLower(filepath.Join(prof, ".ssh"))) // CV-CLEAN-23
-	}
-	for _, e := range exact {
-		if valid(e) {
-			t.exact = append(t.exact, e)
-		}
-	}
-	for _, k := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"} {
-		if r := env(k); valid(r) {
-			t.trees = append(t.trees, r)
-		}
-	}
-	if w := env("WINDIR"); valid(w) {
-		t.win = w
-		for _, a := range clWinAllow {
-			t.allow = append(t.allow, strings.ToLower(filepath.Join(w, a)))
-		}
-	}
-	return t
-}
-
-// clNormUnder: p is root or below it. Both are already in the clNorm form, so nothing is copied.
-func clNormUnder(p, root string) bool {
-	return strings.HasPrefix(p, root) && (len(p) == len(root) || p[len(root)] == '\\')
-}
-
-// clDenied: true when deleting p could remove a protected folder.
-// Exact folders and their parents are denied; Program Files, .ssh and Windows are denied as whole trees
-// (Windows keeps a short allow list).
-func clDenied(p string) bool {
-	if !filepath.IsAbs(p) {
-		return true
-	}
-	p = clNorm(p)
-	if len(p) <= 3 { // drive root
-		return true
-	}
-	t := clDenyRoots()
-	for _, e := range t.exact {
-		if clNormUnder(e, p) { // p is e or a parent of e
-			return true
-		}
-	}
-	for _, r := range t.trees {
-		if clNormUnder(p, r) {
-			return true
-		}
-	}
-	if t.win != "" && clNormUnder(p, t.win) {
-		for _, a := range t.allow {
-			if clNormUnder(p, a) {
-				return false
-			}
-		}
-		return true
-	}
-	return false
-}
-
-// clCanonUnder: p is root or below it, both in the clNorm form.
-func clCanonUnder(p, root string) bool { return underOrEq(clNorm(p), clNorm(root)) }
+func clDenied(p string) bool { return safefs.Denied(p) }
+func clNorm(p string) string { return safefs.Norm(p) }
 
 // clDeniedReal denies p when its lexical path or its real path (ancestor junctions and symlinks
 // resolved, a leaf link followed) is denied. An error means the real path is unknown: the caller skips.
@@ -472,34 +381,6 @@ func clEmptied(full string) string {
 	return ""
 }
 
-// clNorm gives one comparable form: no \\?\ prefix, 8.3 short names turned into long names, cleaned, lower case.
-func clNorm(p string) string {
-	p = strings.TrimPrefix(p, `\\?\`)
-	if strings.Contains(p, "~") {
-		p = clLong(p) // ponytail: one syscall per path with ~; add a cache if profiles with 8.3 names are slow
-	}
-	return strings.ToLower(filepath.Clean(p))
-}
-
-// clLong expands 8.3 names in the longest existing part of p.
-func clLong(p string) string {
-	rest := ""
-	for cur := filepath.Clean(p); ; {
-		if u, err := windows.UTF16PtrFromString(cur); err == nil {
-			buf := make([]uint16, 1024)
-			if n, err := windows.GetLongPathName(u, &buf[0], uint32(len(buf))); err == nil && n > 0 && int(n) <= len(buf) {
-				return filepath.Join(windows.UTF16ToString(buf[:n]), rest)
-			}
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return p
-		}
-		rest = filepath.Join(filepath.Base(cur), rest)
-		cur = parent
-	}
-}
-
 // ---- whitelist ----
 
 func clKeepFile() string { return filepath.Join(os.Getenv("APPDATA"), "CleanVibe", "keep.txt") }
@@ -525,14 +406,7 @@ func clLoadKeep(file string) []string {
 	return keep
 }
 
-func clKept(p string, keep []string) bool {
-	for _, k := range keep {
-		if clCanonUnder(p, k) {
-			return true
-		}
-	}
-	return false
-}
+func clKept(p string, keep []string) bool { return safefs.Kept(p, keep) }
 
 // ---- processes and privileges ----
 

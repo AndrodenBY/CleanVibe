@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -101,7 +103,7 @@ func mdCell(s string) string {
 
 func reportSpace() ([][]string, error) {
 	drive := defaultScope().Drive
-	free, err := freeBytes(drive + `\`)
+	free, err := safefs.Opts.FreeBytes(drive + `\`)
 	if err != nil {
 		return nil, err
 	}
