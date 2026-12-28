@@ -22,6 +22,15 @@ func scanTick(dir bool) {
 	}
 }
 
+// scanMarkFn is nil in production. TestScan_Phases sets it: each call ends one phase of a scan (CV-SCAN-5).
+var scanMarkFn func(phase string)
+
+func scanMark(phase string) {
+	if scanMarkFn != nil {
+		scanMarkFn(phase)
+	}
+}
+
 // dirSize is the logical size of p: what a copy to another drive can need. move uses it.
 // The listing commands use diskSize.
 func dirSize(p string) (n int64) {
@@ -55,6 +64,30 @@ func pool(n int, fn func(i int)) {
 			defer func() { <-sem; wg.Done() }()
 			fn(i)
 		}()
+	}
+	wg.Wait()
+}
+
+// fanSlots bounds the extra goroutines of all fanOut calls together (CV-SCAN-5).
+var fanSlots = make(chan struct{}, 2*sizeWorkers)
+
+// fanOut runs fn(0..n-1) and returns when all are done. Unlike pool it can be nested, for a walk that splits at
+// every folder: it never waits for a free slot, it runs fn itself. So one very large folder uses all workers.
+func fanOut(n int, fn func(i int)) {
+	var wg sync.WaitGroup
+	for i := range n {
+		if i < n-1 { // the last one runs here: this goroutine has nothing else to do
+			select {
+			case fanSlots <- struct{}{}:
+				wg.Go(func() {
+					defer func() { <-fanSlots }()
+					fn(i)
+				})
+				continue
+			default:
+			}
+		}
+		fn(i)
 	}
 	wg.Wait()
 }

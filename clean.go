@@ -60,6 +60,7 @@ func clScanItems(rules []clRule, detected bool, keep []string, others ...clRule)
 		}
 	}
 	for _, r := range rules {
+		scanMark("other")
 		if r.Chromium { // one item per verified app, so the running check is per app
 			for _, a := range clChromiumApps(r) {
 				var ps []string
@@ -82,6 +83,7 @@ func clScanItems(rules []clRule, detected bool, keep []string, others ...clRule)
 				it.measure(keep)
 				items = append(items, it)
 			}
+			scanMark("rule " + r.ID)
 			continue
 		}
 		it := &clItem{ID: r.ID, Name: r.Name, Kind: "unsafe", Admin: r.Admin, Exes: r.Exes, mode: r.Kind,
@@ -92,6 +94,7 @@ func clScanItems(rules []clRule, detected bool, keep []string, others ...clRule)
 		all = append(all, it.Paths...)
 		it.measure(keep)
 		items = append(items, it)
+		scanMark("rule " + r.ID)
 	}
 	if detected {
 		items = append(items, clDetectItems(all, keep)...)
@@ -193,35 +196,38 @@ var clDetectNames = map[string]bool{"cache": true, "code cache": true, "gpucache
 
 // detectItems finds Cache/Logs/Temp-like folders by name. Links are never entered.
 func clDetectItems(known []string, keep []string) []*clItem {
-	names := clDetectNames
-	// walk lists the matching folders under top (top included), in WalkDir order.
-	walk := func(top string, base int) (hits []string) {
-		filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || !d.IsDir() {
-				if err == nil && d.Type().IsRegular() {
-					scanTick(false)
-				}
-				return nil
+	isKnown := map[string]bool{} // measured by a rule: not searched, every hit below is covered too
+	for _, k := range known {
+		isKnown[strings.ToLower(filepath.Clean(k))] = true
+	}
+	// walk lists the matching folders under the folder p (p included), in name order: the order of filepath.WalkDir.
+	var walk func(p string, d fs.DirEntry, base int) []string
+	walk = func(p string, d fs.DirEntry, base int) []string {
+		if fi, e := d.Info(); e != nil || isKnown[strings.ToLower(p)] || clIsLink(fi) || strings.Count(p, `\`)-base > 6 || strings.EqualFold(d.Name(), "Packages") {
+			return nil
+		}
+		if clDetectNames[strings.ToLower(d.Name())] {
+			return []string{p}
+		}
+		scanTick(true)
+		ents, _ := os.ReadDir(p) // ignored: like WalkDir, search what can be read
+		dirs := slices.DeleteFunc(ents, func(e fs.DirEntry) bool {
+			if e.Type().IsRegular() {
+				scanTick(false)
 			}
-			if fi, e := d.Info(); e != nil || clIsLink(fi) || strings.Count(p, `\`)-base > 6 || strings.EqualFold(d.Name(), "Packages") {
-				return filepath.SkipDir
-			}
-			if !names[strings.ToLower(d.Name())] {
-				scanTick(true) // WalkDir opens it next
-				return nil
-			}
-			hits = append(hits, p)
-			return filepath.SkipDir
+			return !e.IsDir()
 		})
-		return
+		lists := make([][]string, len(dirs))
+		fanOut(len(dirs), func(i int) { lists[i] = walk(filepath.Join(p, dirs[i].Name()), dirs[i], base) })
+		return slices.Concat(lists...)
 	}
 	var found []*clItem
 	seen := map[string]bool{}
 	for ri, root := range []string{os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
-		if root == "" {
+		if root == "" || clUnder(root, known) {
 			continue
 		}
-		// CV-SCAN-4: one walk per top-level folder, in the pool. Lists are joined in name order,
+		// CV-SCAN-4, CV-SCAN-5: the subfolders of every level run in parallel. Lists are joined in name order,
 		// which is the order of one WalkDir over root. Like WalkDir, a root link is not entered.
 		if fi, err := os.Lstat(root); err != nil || clIsLink(fi) || !fi.IsDir() {
 			continue
@@ -229,34 +235,32 @@ func clDetectItems(known []string, keep []string) []*clItem {
 		ents, _ := os.ReadDir(root) // ignored: like WalkDir, an unreadable root gives nothing
 		base := strings.Count(root, `\`)
 		lists := make([][]string, len(ents))
-		pool(len(ents), func(i int) {
+		fanOut(len(ents), func(i int) {
 			// CV-CLEAN-21: Go keeps found fuzz inputs in %LOCALAPPDATA%\go-build\fuzz\<import path>, and a
 			// package may be named cache or logs. The rule go-build-cache covers the part that is a cache.
-			if ri == 0 && strings.EqualFold(ents[i].Name(), "go-build") {
+			if !ents[i].IsDir() || ri == 0 && strings.EqualFold(ents[i].Name(), "go-build") {
 				return
 			}
-			lists[i] = walk(filepath.Join(root, ents[i].Name()), base)
+			lists[i] = walk(filepath.Join(root, ents[i].Name()), ents[i], base)
 		})
 		for _, list := range lists {
 			for _, p := range list {
 				k := strings.ToLower(p)
-				covered := seen[k]
-				for _, kp := range known {
-					covered = covered || underOrEq(p, kp)
-				}
-				seen[k] = true
-				if !covered {
+				if !seen[k] {
+					seen[k] = true
 					found = append(found, &clItem{ID: "detected", Name: p, Kind: "detected", Paths: []string{p}, mode: "dir"})
 				}
 			}
 		}
 	}
+	scanMark("detect: find folders")
 	// CV-SCAN-4: owner lookup and measure in the pool, keep the walk order.
 	// Exes of the owning app: clPlan skips the folder while that app runs (shared index, built once, read-only).
 	pool(len(found), func(i int) {
 		found[i].Exes = clOwnerExes(found[i].Name)
 		found[i].measure(keep)
 	})
+	scanMark("detect: measure and owner programs")
 	var out []*clItem
 	for _, it := range found {
 		if it.Size > 0 {
@@ -608,7 +612,9 @@ func clScanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 	}
 	items := clScanItems(use, f.picks(clDetectedID), env.Keep, others...)
 	clPlan(items, env)
+	scanMark("other")
 	clSetOwners(items)
+	scanMark("owner names")
 	for _, it := range items {
 		if f.details && it.Size >= clDetailsMin {
 			it.Largest = it.top
@@ -621,5 +627,6 @@ func clScanWith(w io.Writer, f clFlagSet, rules []clRule, env clEnv) error {
 		return json.NewEncoder(w).Encode(map[string]any{"items": items})
 	}
 	clRenderScan(w, items, env)
+	scanMark("output")
 	return nil
 }
