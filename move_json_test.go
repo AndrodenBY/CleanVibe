@@ -58,7 +58,6 @@ var forceCopy = []string{"CLEANVIBE_FORCE_COPY=1"}
 // AC1
 func TestMove_JSON_DryRun(t *testing.T) {
 	e := newE2E(t)
-	h := e2eHash(t, e.src)
 	var r moveReport
 	out, code := e.runJSON(&r, nil, "move", "--dry-run", "--json", e.src, e.dst)
 	if code != 0 || !r.DryRun || !strings.EqualFold(r.Source, e.src) || !strings.EqualFold(r.Target, e.dst) || r.Mode != "rename" ||
@@ -72,7 +71,7 @@ func TestMove_JSON_DryRun(t *testing.T) {
 	if err := os.Link(filepath.Join(e.src, "data.txt"), filepath.Join(e.src, "link.txt")); err != nil {
 		t.Fatal(err)
 	}
-	h = e2eHash(t, e.src)
+	h := e2eHash(t, e.src)
 	out, code = e.runJSON(&r, forceCopy, "move", e.src, e.dst, "--json", "--dry-run")
 	if code != 0 || r.Mode != "copy" || len(r.Steps) != 4 || r.Needed <= *r.Size || r.Free <= 0 {
 		t.Fatalf("copy (%d): %s", code, out)

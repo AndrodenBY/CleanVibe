@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"cleanvibe/internal/safefs"
 )
 
 // CV-QA-5: kills mutations that survived the first round.
@@ -16,8 +18,8 @@ import (
 // M24: the free-space compare is exact. Free equal to need passes. One byte less fails.
 // CV-QA-7: was TestQA5_CheckSpaceBoundary.
 func TestMove_QA5_CheckSpaceBoundary(t *testing.T) {
-	old := freeBytes
-	defer func() { freeBytes = old }()
+	old := safefs.Opts.FreeBytes
+	defer func() { safefs.Opts.FreeBytes = old }()
 	const size = 1000
 	need := needBytes(size)
 	for _, c := range []struct {
@@ -32,7 +34,7 @@ func TestMove_QA5_CheckSpaceBoundary(t *testing.T) {
 		{"neg/free == 0 => refused", 0, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			freeBytes = func(string) (int64, error) { return c.free, nil }
+			safefs.Opts.FreeBytes = func(string) (int64, error) { return c.free, nil }
 			err := checkSpace(`D:\x`, size)
 			if (err == nil) != c.ok {
 				t.Errorf("free=%d need=%d err=%v", c.free, need, err)

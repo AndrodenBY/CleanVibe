@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -28,8 +30,8 @@ func isolate(t *testing.T) (uninstallPath string) {
 	oU, oK := updateRegistry, keepBackup
 	keepBackup = false
 	updateRegistry = true // legacy tests cover the opt-in rewrite; CV-MOVE-9 tests set false
-	oJ, oR, oS, oM, oRm, oD, oV, oH, oF := journalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, freeBytes
-	journalPath = func() string { return jp }
+	oJ, oR, oS, oM, oRm, oD, oV, oH, oF := safefs.Opts.JournalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, safefs.Opts.FreeBytes
+	safefs.Opts.JournalPath = func() string { return jp }
 	base := `Software\CleanVibeTest-` + strconv.FormatInt(time.Now().UnixNano(), 36)
 	uninstallPath = base + `\Uninstall`
 	uninstallRoots = []uninstallRoot{{"HKCU", registry.CURRENT_USER, uninstallPath}}
@@ -38,7 +40,7 @@ func isolate(t *testing.T) (uninstallPath string) {
 	}
 	t.Cleanup(func() {
 		updateRegistry, keepBackup = oU, oK
-		journalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, freeBytes = oJ, oR, oS, oM, oRm, oD, oV, oH, oF
+		safefs.Opts.JournalPath, uninstallRoots, sameVolume, mkJunction, removeAllFn, driveType, verifyFn, startHook, safefs.Opts.FreeBytes = oJ, oR, oS, oM, oRm, oD, oV, oH, oF
 		registry.DeleteKey(registry.CURRENT_USER, uninstallPath+`\App`)
 		registry.DeleteKey(registry.CURRENT_USER, uninstallPath)
 		registry.DeleteKey(registry.CURRENT_USER, base)
@@ -49,7 +51,7 @@ func isolate(t *testing.T) (uninstallPath string) {
 func crossVol(t *testing.T) { sameVolume = func(a, b string) bool { return false } }
 
 func fakeFree(t *testing.T, n int64) {
-	freeBytes = func(string) (int64, error) { return n, nil }
+	safefs.Opts.FreeBytes = func(string) (int64, error) { return n, nil }
 }
 
 func failJunction() {

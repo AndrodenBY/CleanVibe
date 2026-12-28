@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"cleanvibe/internal/safefs"
 )
 
 // scanCountFn is nil in production. Benchmarks set it to count each folder opened (dir=true)
@@ -92,7 +94,4 @@ func human(n int64) string {
 	return fmt.Sprintf("%.1f %cB", f, u[i])
 }
 
-func underOrEq(p, root string) bool {
-	p, root = strings.ToLower(filepath.Clean(p)), strings.ToLower(filepath.Clean(root))
-	return p == root || strings.HasPrefix(p, root+`\`)
-}
+func underOrEq(p, root string) bool { return safefs.UnderOrEq(p, root) }

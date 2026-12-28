@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -158,7 +160,7 @@ func TestMove_Precheck_P3_UndoMeasuresSourceDrive(t *testing.T) {
 	_, src, dst := movedApp(t)
 	link(t, src, dst)
 	var asked []string
-	freeBytes = func(p string) (int64, error) { asked = append(asked, p); return 0, nil }
+	safefs.Opts.FreeBytes = func(p string) (int64, error) { asked = append(asked, p); return 0, nil }
 	contains(t, undoRefused(t, src, dst), "not enough space")
 	if len(asked) != 1 || asked[0] != filepath.Dir(src) {
 		t.Fatalf("measured %q, want only %q", asked, filepath.Dir(src))
@@ -239,9 +241,9 @@ func TestMove_Precheck_N4_UndoTargetUnreadable(t *testing.T) {
 		other := filepath.Join(root, "drive e")
 		os.Mkdir(other, 0o755)
 		link(t, src, other)
-		o := finalPathFn
-		t.Cleanup(func() { finalPathFn = o })
-		finalPathFn = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
+		o := safefs.Opts.FinalPath
+		t.Cleanup(func() { safefs.Opts.FinalPath = o })
+		safefs.Opts.FinalPath = func(string) (string, error) { return "", windows.ERROR_ACCESS_DENIED }
 		contains(t, undoRefused(t, src, dst), other, dst)
 	})
 	t.Run("unknown link type", func(t *testing.T) {

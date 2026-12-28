@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -182,9 +184,9 @@ func doctor(args []string) error {
 		rs, err = nil, nil
 	}
 	if err != nil {
-		var de *damagedError
+		var de *safefs.DamagedError
 		if errors.As(err, &de) {
-			return fmt.Errorf("journal %s is damaged (%v); nothing was changed", journalPath(), de.error)
+			return fmt.Errorf("journal %s is damaged (%v); nothing was changed", journalPath(), de.Err)
 		}
 		return err
 	}

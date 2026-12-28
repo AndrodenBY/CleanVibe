@@ -14,6 +14,8 @@ import (
 	"sync"
 	"unsafe"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -538,8 +540,8 @@ func checkJunction(r *record) error {
 	if !ok {
 		return fmt.Errorf("cannot read where the link %s points (recorded target: %s); nothing was changed", r.Src, r.Dst)
 	}
-	got, gerr := finalPathFn(`\\?\` + t) // the prefix also opens a target without a drive letter (Volume{...})
-	want, werr := finalPathFn(r.Dst)
+	got, gerr := safefs.Opts.FinalPath(`\\?\` + t) // the prefix also opens a target without a drive letter (Volume{...})
+	want, werr := safefs.Opts.FinalPath(r.Dst)
 	if err := errors.Join(gerr, werr); err != nil {
 		return fmt.Errorf("%s points to %s, cannot compare that with the recorded target %s; nothing was changed: %w", r.Src, t, r.Dst, err)
 	}
