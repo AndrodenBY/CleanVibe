@@ -10,6 +10,7 @@ Runs of 18 Dec 2026 on a 12-core laptop (Intel i5-1235U: 2 P-cores, 8 E-cores, 1
 - **The scan cost is kernel time.** Of the benchmark's CPU samples, 73% are in `ntoskrnl.exe` and only 19% are Go user code. pprof sees only the 19%.
 - **Rounds of the same leaf differ by up to 4.5x.** With this noise, 3 rounds are not enough.
 - **Real profiles cost 6x more per file than the synthetic tree.** Real shape: ~8.7 µs/file. Synthetic tree: ~1.3 µs/file.
+- **A real `scan` is 2.7 times faster since CV-SCAN-5** (28 Dec 2026). See the CV-SCAN-5 section.
 
 ## Background
 
@@ -155,6 +156,92 @@ The synthetic tree hides this per-file cost. Possible causes, none checked yet:
 - deeper paths,
 - the owner lookups,
 - a tree too large for the file cache.
+
+## CV-SCAN-5: where a real scan spends its time (28 Dec 2026)
+
+Same laptop, on AC power. Base is `main` at `fa936b9`. One command at a time, old and new build in turn, three rounds.
+
+**The computer was not idle.** No `go test`, benchmark or `robocopy` process ran before any of these runs. But other programs (node, WMI, Teams, Defender and others) used 5.5 to 6.8 of the 12 logical CPUs during every run. CPU load just before a run was 27% to 81%. They were not stopped, because they belong to the user. The old and the new build had the same conditions.
+
+| Command | Before, 3 runs (s) | After, 3 runs (s) | Median | Factor |
+|---|---|---|---|---:|
+| `scan` | 94.2, 80.0, 83.0 | 29.8, 34.8, 30.5 | 83.0 → 30.5 | 2.7 |
+| `scan --json` | 82.7, 85.8, 91.4 | 29.6, 29.1, 36.8 | 85.8 → 29.6 | 2.9 |
+| `clean` (dry run) | 67.4, 66.4, 73.1 | 28.0, 32.6, 26.0 | 67.4 → 28.0 | 2.4 |
+
+Average cores busy: 0.93 to 1.04 before, 3.04 to 3.68 after.
+
+The old numbers (18 Dec: 42 s, 48 s, 46 s) and the CV-SCAN-6 numbers (Temp alone about 120 s) used other data. On 28 Dec the Temp folder had no sparse files. It had 87,000 files in 231,000 folders. 158,000 of these folders are empty leftovers in `%TEMP%\cleanvibe-shape-7e69da9d2f96`, a fixture of this repo. After the change, `scan` is faster than the 42 s of 18 Dec, but the two numbers are not comparable.
+
+### Phases before the change
+
+`TestScan_Phases` with the timing marks added to the old code, 104.4 s in total:
+
+| Phase | Seconds | Share |
+|---|---:|---:|
+| rule `temp-user` | 73.8 | 70.7% |
+| detect: find folders | 9.1 | 8.7% |
+| rule `nuget-packages` | 8.1 | 7.8% |
+| rule `npm-cache` | 4.7 | 4.5% |
+| rule `go-mod-cache` | 3.5 | 3.4% |
+| detect: measure and owner programs | 3.1 | 2.9% |
+| all other phases | 2.1 | 2.0% |
+
+### What the time is
+
+- **Opening folders, not reading files.** One folder costs about 0.2 to 0.5 ms, also when it is empty. The open is the largest part (0.06 to 0.18 ms). About 90% of the CPU time is kernel time. The disk was almost not read (0 to 1 MB per walk).
+- **One worker did it all.** A rule walked its folder with one goroutine, so Temp took 74 s on one core.
+- **Work done twice.** The detect step searched folders that a rule had already measured, and then dropped the hits.
+
+### Ideas from the ticket
+
+| Idea | Result |
+|---|---|
+| One large folder that a pool of top-level folders cannot split | True, and the largest cost. Fixed: walks now split at every folder (`fanOut`). |
+| The same folder walked by a rule and by detect | True. Fixed: detect does not enter a folder that a rule covers. |
+| `FindFirstFileEx` with `FindExInfoBasic` and large fetch | No gain. 0.23 to 0.37 ms per folder against 0.17 to 0.44 ms for `os.ReadDir`, inside the noise. Not used. |
+
+### Why it stays below 4 cores
+
+More workers do not help. `scan --only temp-user` with other numbers of extra goroutines (67 s before the change, one run each unless noted):
+
+| Extra goroutines | Wall (s) | Cores busy |
+|---:|---:|---:|
+| 8 | 21.3 | 3.25 |
+| 16 | 23.0 | 3.47 |
+| 32 (two runs) | 23.4, 27.2 | 3.41, 3.06 |
+| 64 | 21.7 | 3.95 |
+
+A bare walk in a separate program (only open, list, close) also stayed at 1.9 to 3.5 cores with 4 to 24 extra goroutines. In a sample of one scan, 2.5 CPUs were still idle. So the goroutines wait inside Windows, not in CleanVibe code. Which lock or filter driver they wait for is not known: that needs a kernel trace on an idle computer.
+
+### Each timing run
+
+"others" is the CPU use of all other programs during the run. The last field is the idle check before the run.
+
+```
+09:39:53 base-scan      wall    94.2 s  cpu    87.8 s (kernel 89%)  cores 0.93  load before 36%  others 6.8 cores  test/bench/robocopy: none
+09:40:26 new-scan       wall    29.8 s  cpu   106.3 s (kernel 87%)  cores 3.57  load before 32%  others 5.9 cores  test/bench/robocopy: none
+09:41:52 base-json      wall    82.7 s  cpu    85.4 s (kernel 89%)  cores 1.03  load before 44%  others 5.6 cores  test/bench/robocopy: none
+09:42:24 new-json       wall    29.6 s  cpu   100.6 s (kernel 88%)  cores 3.40  load before 37%  others 6.4 cores  test/bench/robocopy: none
+09:43:35 base-clean     wall    67.4 s  cpu    66.0 s (kernel 90%)  cores 0.98  load before 63%  others 5.6 cores  test/bench/robocopy: none
+09:44:06 new-clean      wall    28.0 s  cpu    99.3 s (kernel 89%)  cores 3.55  load before 61%  others 6.2 cores  test/bench/robocopy: none
+09:45:29 base-scan      wall    80.0 s  cpu    82.4 s (kernel 90%)  cores 1.03  load before 73%  others 5.8 cores  test/bench/robocopy: none
+09:46:07 new-scan       wall    34.8 s  cpu   109.5 s (kernel 88%)  cores 3.14  load before 62%  others 6.7 cores  test/bench/robocopy: none
+09:47:36 base-json      wall    85.8 s  cpu    86.1 s (kernel 89%)  cores 1.00  load before 42%  others 6.3 cores  test/bench/robocopy: none
+09:48:08 new-json       wall    29.1 s  cpu   107.1 s (kernel 88%)  cores 3.68  load before 81%  others 6.3 cores  test/bench/robocopy: none
+09:49:17 base-clean     wall    66.4 s  cpu    65.7 s (kernel 90%)  cores 0.99  load before 57%  others 5.5 cores  test/bench/robocopy: none
+09:49:53 new-clean      wall    32.6 s  cpu    98.9 s (kernel 88%)  cores 3.04  load before 27%  others 6.7 cores  test/bench/robocopy: none
+09:51:19 base-scan      wall    83.0 s  cpu    86.6 s (kernel 89%)  cores 1.04  load before 59%  others 6.0 cores  test/bench/robocopy: none
+09:51:52 new-scan       wall    30.5 s  cpu   103.1 s (kernel 87%)  cores 3.38  load before 36%  others 6.3 cores  test/bench/robocopy: none
+09:53:27 base-json      wall    91.4 s  cpu    90.1 s (kernel 89%)  cores 0.99  load before 46%  others 6.7 cores  test/bench/robocopy: none
+09:54:07 new-json       wall    36.8 s  cpu   115.8 s (kernel 87%)  cores 3.15  load before 41%  others 6.7 cores  test/bench/robocopy: none
+09:55:23 base-clean     wall    73.1 s  cpu    71.9 s (kernel 89%)  cores 0.98  load before 70%  others 6.0 cores  test/bench/robocopy: none
+09:55:52 new-clean      wall    26.0 s  cpu    84.1 s (kernel 88%)  cores 3.24  load before 39%  others 6.5 cores  test/bench/robocopy: none
+```
+
+### Phase check after the change
+
+Two more runs of `TestScan_Phases`, other programs at about 9 cores (this includes the second scan of the test): 30.9 s and 46.4 s in total, `temp-user` 23.5 s (76%) and 30.0 s (65%). The phases add up to the wall time of the scan that they measure. The same test also runs `cleanvibe scan` as its own process. That took 55.5 s and 41.0 s. The difference goes in both directions, so it is background load, not a missing phase.
 
 ## What to do next
 

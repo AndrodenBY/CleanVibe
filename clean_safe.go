@@ -189,7 +189,9 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 		return
 	}
 	top := o.top
-	o.top = nil // only for the root: the levels below do not record
+	if top != nil {
+		o.top = nil // only for the root: the levels below do not record, and they run in parallel
+	}
 	attrs := fileAttrs(fi)
 	switch {
 	case clLinkAttrs(fi, attrs):
@@ -199,14 +201,12 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 				st.fail(p, err)
 			}
 		}
+	case fi.IsDir() && o.Dry:
+		o.eatDry(p, st, top)
 	case fi.IsDir():
-		var dir *os.Root
 		var ents []fs.DirEntry
-		var err error
-		if o.Dry {
-			scanTick(true)
-			ents, err = os.ReadDir(p)
-		} else if dir, err = clOpenDir(par, filepath.Base(p)); err == nil {
+		dir, err := clOpenDir(par, filepath.Base(p))
+		if err == nil {
 			defer dir.Close()
 			ents, err = fs.ReadDir(dir.FS(), ".")
 		}
@@ -220,13 +220,9 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 				st.fail(p, err)
 				continue
 			}
-			child, before := filepath.Join(p, e.Name()), st.Size
-			o.eat(dir, child, cfi, st, true)
-			if top != nil {
-				clAddTop(top, child, st.Size-before)
-			}
+			o.eat(dir, filepath.Join(p, e.Name()), cfi, st, true)
 		}
-		if self && !o.FilesOnly && !o.Dry && !o.Recycle {
+		if self && !o.FilesOnly && !o.Recycle {
 			dir.Close()
 			par.Remove(filepath.Base(p)) // fails when something stays inside: that is fine
 		}
@@ -259,6 +255,53 @@ func (o *clOpts) eat(par *os.Root, p string, fi fs.FileInfo, st *clStats, self b
 		if top != nil { // the root is a file (glob rule): it has no children, so it competes itself
 			clAddTop(top, p, size)
 		}
+	}
+}
+
+// eatDry counts the folder p. Subfolders run in parallel, each with its own numbers, which are added in the
+// order of the listing. So the result, the messages included, is the same as in a serial walk.
+func (o *clOpts) eatDry(p string, st *clStats, top *[]clPart) {
+	msgs := max(len(st.Msgs), 5) // the limit of clStats.fail
+	scanTick(true)
+	ents, err := os.ReadDir(p)
+	if err != nil {
+		st.fail(p, err)
+		return
+	}
+	type sub struct {
+		path string
+		fi   fs.FileInfo
+		at   int // index in parts
+		st   clStats
+	}
+	var subs []*sub // after the files: only a folder can give a message, so this keeps their order
+	var parts []clPart
+	for _, e := range ents {
+		cfi, err := e.Info()
+		if err != nil {
+			st.fail(p, err)
+			continue
+		}
+		child, before := filepath.Join(p, e.Name()), st.Size
+		if cfi.IsDir() {
+			subs = append(subs, &sub{path: child, fi: cfi, at: len(parts)})
+		} else {
+			o.eat(nil, child, cfi, st, true)
+		}
+		if top != nil {
+			parts = append(parts, clPart{child, st.Size - before})
+		}
+	}
+	fanOut(len(subs), func(i int) { o.eat(nil, subs[i].path, subs[i].fi, &subs[i].st, true) })
+	for _, s := range subs {
+		st.add(s.st)
+		if top != nil {
+			parts[s.at].Size = s.st.Size
+		}
+	}
+	st.Msgs = st.Msgs[:min(len(st.Msgs), msgs)]
+	for _, c := range parts {
+		clAddTop(top, c.Path, c.Size)
 	}
 }
 
