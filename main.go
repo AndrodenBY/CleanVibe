@@ -23,6 +23,8 @@ func main() {
 		err = apps()
 	case "orphans":
 		err = orphans()
+	case "report":
+		err = reportCmd(os.Args[2:], os.Stdout)
 	case "move":
 		if a, ok := cutJSON(os.Args[2:]); ok {
 			runJSON(moveJSON, a) // does not return
@@ -82,6 +84,8 @@ func usage() {
   cleanvibe orphans [--home] [--min bad|weak|good|strong] [--snapshot <file>] [--clean [--yes]]
                                   report AppData folders with no installed app;
                                   --clean --yes sends folders of level good or higher to the Recycle Bin (dry run without --yes)
+  cleanvibe report                print one Markdown page to stdout: free space, cleanable items, apps on C:, hidden giants,
+                                  orphans and move health (read only; exit 1 when a part fails)
   cleanvibe move [--dry-run] [--update-registry] [--force] [--keep-backup] [--verify-hash] [--] <appdir> <newdir>
                                   move app, leave a junction at the old path; flags go anywhere, "--" ends them;
                                   --dry-run prints the checks and planned steps and changes nothing;
