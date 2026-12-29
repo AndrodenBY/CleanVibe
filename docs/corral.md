@@ -1,3 +1,16 @@
+# corral
+
+`corral` collects the loose files of one app in an app root into a folder.
+
+| Command | Changes data? |
+|---|---|
+| `corral --scan` | No |
+| `corral --cluster <Name>` | Only with `--yes` |
+| `corral --heal [<id>]` | Yes, at once. No dry run |
+| `corral --undo [<id>]` | Yes, at once. No dry run |
+
+All four take `--json`, see "JSON output" at the end.
+
 # corral --scan (CV-CORRAL-1)
 
 `cleanvibe corral --scan` reports loose items in app roots (for example `D:\Apps`) that belong together, and the app they probably belong to. It reads only. It creates, changes and removes nothing, and it writes no index file. 
@@ -37,13 +50,13 @@ cleanvibe corral --undo [<id>]                                           moves t
 
 **Order.** Checks first (nothing changes if one fails): the root and every item are outside `%WINDIR%` and WindowsApps, no item is a junction or link, no process runs from an item (same check as `move`), no destination exists. Then the lock `cleanvibe.lock` (shared with `move` and `undo`). Then the journal entry is written with every item. Then each item is renamed (same volume, atomic per item) into `<root>\<Name>\`. Then the entry is marked `done`. No junction is left in the root.
 
-**Journal.** `%LOCALAPPDATA%\cleanvibe\corrals.json` (or `CLEANVIBE_HOME`), written with the same atomic writer as `moves.json` (temp file, sync, replace, retry, `.bak`). Each record holds root, name, state (`moving`, `done`, `undone`, `rolledback`) and `from`/`to` of every item, so undo, recovery and a later `--heal` need only the journal.
+**Journal.** `%LOCALAPPDATA%\cleanvibe\corrals.json` (or `CLEANVIBE_HOME`), written with the same atomic writer as `moves.json` (temp file, sync, replace, retry, `.bak`). Each record holds root, name, state (`moving`, `done`, `undone`, `rolledback`) and `from`/`to` of every item, so undo, recovery and `--heal` need only the journal. If `corrals.json` holds damaged JSON and the `.bak` is valid, CleanVibe prints a warning and uses the `.bak`. Any other read error (for example access denied) stops the command, because the `.bak` is one write older.
 
-**Failure.** If one rename fails (for example a locked item), the moved items go back and the record ends `rolledback`. When Restart Manager sees a process that holds the failed item, the error names it as `[PID] name` (only the failed item is asked about, not the whole root). After a crash, the next `corral` or `undo` run finds the `moving` record of a dead process and rolls it back the same way.
+**Failure.** If one rename fails (for example a locked item), the moved items go back and the record ends `rolledback`. When Restart Manager sees a process that holds the failed item, the error names it as `[PID] name` (only the failed item is asked about, not the whole root). After a crash, the next `corral --cluster --yes`, `corral --heal`, `corral --undo`, `move` or `undo` run finds the `moving` record of a dead process and rolls it back the same way.
 
 **Same name (AC7).** If a spilled folder has the same name as `--into` (for example `plugins\` into `plugins`), the items first go to `<root>\.cleanvibe-corral-<id>\`, then into the new folder. The record stores the staging paths.
 
-**Undo.** Refuses, before moving anything, if an old path exists again or an item is missing. Never overwrites. Removes the target folder only if it is empty and cleanvibe created it.
+**Undo.** Refuses, before moving anything, if an old path exists again or an item is missing. This check also covers a corral that used the staging folder. When an old path is the target folder itself, undo refuses if another file is in the way and names it. Never overwrites. Removes the target folder only if it is empty and cleanvibe created it.
 
 **MSI-managed apps** are moved too. Afterwards a warning says that the MSI paths still point to the old place in the root. Registry and shortcuts are not changed. `corral --heal` changes them (CV-CORRAL-3).
 
@@ -71,3 +84,16 @@ Opt-in, and a separate step after `corral --yes`. Heal reads the moved items fro
 **Not fixed.** Heal prints App Paths keys and services that point into a moved item. It does not change them. File associations and scheduled tasks are not checked.
 
 Limits: a shortcut runs through Windows Script Host (`powershell.exe`, one process per shortcut). A registry path match needs the path at the start of the value, after a quote or after a space. Paths written with `/` or `%VAR%` are not matched.
+
+# JSON output (CV-CORRAL-5)
+
+`--json` can stand at any position. Stdout then holds one JSON object. It always has `warnings`. A failure adds `error`. The exit code is the same as without `--json`.
+
+| Command | Fields |
+|---|---|
+| `--scan` | `clusters`: a list of `root`, `name`, `score`, `items`, `reasons`. A folder name ends with `\`. |
+| `--cluster` | `dry_run` and `moves` (the plan, a list of `from` and `to`). `id` and `state` when a journal record exists. |
+| `--heal` | `id`, `state`, `healed` (a list of `kind`, `path`, `name`, `type`, `old`, `new`). |
+| `--undo` | `id`, `state`. |
+
+`--cluster --json` is a dry run until you add `--yes`. `--heal --json` and `--undo --json` change data.
