@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"cleanvibe/internal/safefs"
 )
 
 // CV-MOVE-26. The e2e tests run the real cleanvibe.exe and parse its stdout alone.
@@ -60,7 +62,7 @@ func TestMove_JSON_DryRun(t *testing.T) {
 	e := newE2E(t)
 	var r moveReport
 	out, code := e.runJSON(&r, nil, "move", "--dry-run", "--json", e.src, e.dst)
-	if code != 0 || !r.DryRun || !strings.EqualFold(r.Source, e.src) || !strings.EqualFold(r.Target, e.dst) || r.Mode != "rename" ||
+	if code != 0 || !r.DryRun || !strings.EqualFold(r.Source, safefs.Long(e.src)) || !strings.EqualFold(r.Target, safefs.Long(e.dst)) || r.Mode != "rename" ||
 		r.Size == nil || *r.Size != dirSize(e.src) || len(r.Steps) != 4 || r.State != "" || r.Error != "" {
 		t.Fatalf("same drive (%d): %s", code, out)
 	}
@@ -106,13 +108,13 @@ func TestMove_JSON_MoveAndUndo(t *testing.T) {
 			var r moveReport
 			out, code := e.runJSON(&r, c.env, "move", "--json", e.src, e.dst)
 			if code != 0 || r.State != stDone || r.Mode != c.mode || r.DryRun || r.Error != "" || r.Warnings == nil ||
-				!strings.EqualFold(r.Source, e.src) || !strings.EqualFold(r.Target, e.dst) || !isJunction(e.src) {
+				!strings.EqualFold(r.Source, safefs.Long(e.src)) || !strings.EqualFold(r.Target, safefs.Long(e.dst)) || !isJunction(e.src) {
 				t.Fatalf("move (%d): %s", code, out)
 			}
 			r = moveReport{}
 			out, code = e.runJSON(&r, c.env, "undo", e.src, "--json")
 			if code != 0 || r.State != stUndone || r.Error != "" || r.Warnings == nil ||
-				!strings.EqualFold(r.Source, e.src) || !strings.EqualFold(r.Target, e.dst) {
+				!strings.EqualFold(r.Source, safefs.Long(e.src)) || !strings.EqualFold(r.Target, safefs.Long(e.dst)) {
 				t.Fatalf("undo (%d): %s", code, out)
 			}
 			if !e2eIsPlainDir(e.src) || e2eHash(t, e.src) != h || exists(e.dst) {

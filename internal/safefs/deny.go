@@ -105,16 +105,19 @@ func Denied(p string) bool {
 	return false
 }
 
-// canonUnder: p is root or below it, both in the Norm form.
-func canonUnder(p, root string) bool { return UnderOrEq(Norm(p), Norm(root)) }
-
-// Norm gives one comparable form: no \\?\ prefix, 8.3 short names turned into long names, cleaned, lower case.
+// Norm gives one comparable form: the Long form in lower case.
 func Norm(p string) string {
+	return strings.ToLower(Long(p))
+}
+
+// Long removes the \\?\ prefix, turns 8.3 short names into long names and cleans the path. Unlike
+// FinalPath it does not follow a junction. A part that does not exist stays as typed.
+func Long(p string) string {
 	p = strings.TrimPrefix(p, `\\?\`)
 	if strings.Contains(p, "~") {
 		p = long(p) // ponytail: one syscall per path with ~; add a cache if profiles with 8.3 names are slow
 	}
-	return strings.ToLower(filepath.Clean(p))
+	return filepath.Clean(p)
 }
 
 // long expands 8.3 names in the longest existing part of p.
@@ -139,7 +142,7 @@ func long(p string) string {
 // Kept reports that p is a path of the keep list or below one.
 func Kept(p string, keep []string) bool {
 	for _, k := range keep {
-		if canonUnder(p, k) {
+		if UnderOrEq(p, k) {
 			return true
 		}
 	}

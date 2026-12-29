@@ -5,6 +5,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"cleanvibe/internal/safefs"
 )
 
 // CV-MOVE-17 AC1 (positive): --keep-backup keeps the backup after done and the summary shows its size.
@@ -26,7 +28,7 @@ func TestMove_KeepBackup_KeptAfterDone(t *testing.T) {
 	if len(rs) != 1 || rs[0].State != stDone || !rs[0].KeepBackup {
 		t.Fatalf("journal = %+v", rs)
 	}
-	contains(t, out, "backup kept", old, "B")
+	contains(t, out, "backup kept", safefs.Long(old), "B")
 }
 
 // CV-MOVE-17 AC2 (negative: no flag): the backup is removed as before.

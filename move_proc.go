@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unsafe"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -15,6 +17,7 @@ import (
 // runningUnder lists processes (exe or loaded module) and running services under dir.
 // Processes that deny access are skipped.
 func runningUnder(dir string) []string {
+	dir = safefs.Long(dir) // once here: procHit compares it with each module of each process
 	var out []string
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err == nil {

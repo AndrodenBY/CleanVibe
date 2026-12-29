@@ -78,7 +78,7 @@ func TestClean_LockedFiles(t *testing.T) { // CV-CLEAN-9
 		_, q := fakeLockFns(t)
 		p := lockedFile(t, 5)
 		st := lockedEat(t, p, clOpts{OnReboot: true})
-		if st.Queued != 1 || st.Locked != 0 || len(*q) != 1 || (*q)[0] != p {
+		if st.Queued != 1 || st.Locked != 0 || len(*q) != 1 || (*q)[0] != safefs.Long(p) {
 			t.Errorf("%+v %v", st, *q)
 		}
 	})

@@ -180,7 +180,7 @@ func TestMove_Precheck_N2_LeftoverBackup(t *testing.T) {
 	if err == nil {
 		t.Fatal("move did not refuse")
 	}
-	contains(t, err.Error(), old)
+	contains(t, err.Error(), safefs.Long(old))
 	if strings.Contains(err.Error(), "in use") || strings.Contains(out, "copying") {
 		t.Fatalf("wrong refusal: %v\n%s", err, out)
 	}
@@ -202,7 +202,7 @@ func TestMove_Precheck_P4_LeftoverBackupSameDrive(t *testing.T) {
 	if err := move(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if !junctionTo(src, dst) || !intact(dst) || !intact(old) {
+	if !junctionTo(src, safefs.Long(dst)) || !intact(dst) || !intact(old) {
 		t.Fatal("the move is not complete or the old backup changed")
 	}
 }
@@ -220,7 +220,7 @@ func TestMove_Precheck_N3_LeftoverBackupDryRun(t *testing.T) {
 	if dry == nil || real == nil || dry.Error() != real.Error() {
 		t.Fatalf("dry run %v, real run %v", dry, real)
 	}
-	contains(t, dry.Error(), old)
+	contains(t, dry.Error(), safefs.Long(old))
 	if !intact(src) || !intact(old) || exists(filepath.Dir(dst)) || len(readJournal(t)) != 0 {
 		t.Fatal("something changed")
 	}

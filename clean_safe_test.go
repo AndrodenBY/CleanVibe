@@ -392,10 +392,10 @@ func TestClean_CanonJunctionVsPlainPath(t *testing.T) { // AC5/AC6: a junction r
 	clWrite(t, filepath.Join(base, "real", "f"), "x")
 	clJunction(t, filepath.Join(base, "j"), filepath.Join(base, "real"))
 	got, err := finalPath(filepath.Join(base, "j", "f"))
-	if err != nil || !strings.EqualFold(got, filepath.Join(base, "real", "f")) {
+	if err != nil || !strings.EqualFold(got, safefs.Long(filepath.Join(base, "real", "f"))) {
 		t.Errorf("junction: %q %v", got, err)
 	}
-	if got, _ := finalPath(filepath.Join(base, "real")); !strings.EqualFold(got, filepath.Join(base, "real")) {
+	if got, _ := finalPath(filepath.Join(base, "real")); !strings.EqualFold(got, safefs.Long(filepath.Join(base, "real"))) {
 		t.Errorf("plain: %q", got)
 	}
 	if clCanonUnder(filepath.Join(base, "j", "f"), filepath.Join(base, "real")) {
