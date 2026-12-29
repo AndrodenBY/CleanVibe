@@ -32,7 +32,7 @@ Cleaning rules are a JSON array. The built-in list is `rules.json` in the reposi
 ## Paths
 
 - `%NAME%` is replaced with the environment value. If the variable is not set, that path is skipped.
-- `*` and `?` match names. Example: `Profile *`.
+- `*` and `?` match names. Example: `Profile *`. `[0-9]` matches one character of a set, but only in a path that also holds `*` or `?`.
 - Paths that do not exist are skipped.
 - With `each`, every path is combined with every sub folder. Example: paths `User Data\Default` and `User Data\Profile *` with each `Cache` and `GPUCache` gives four places.
 - A junction or symlink as the root of a `dir` or `walk` rule is never entered.
@@ -97,9 +97,22 @@ Turn the Chromium rule off (same `id`, a path that does not exist):
 2. Create `%APPDATA%\CleanVibe\rules.json` with one of the examples above. Use `\\` for each backslash in JSON.
 3. Run `cleanvibe scan`. Your rule appears with its size.
 4. Run `cleanvibe clean --verbose`. If the rule is not `safe`, add `--all`. This is a dry run.
-5. Run with `--yes` only when the dry run shows what you expect.
+5. Run with `--yes` only when the dry run shows what you expect. To run only your rule, add `--only <id>`.
 
-The deny list and the keep list apply to user rules too. A rule cannot delete a protected folder.
+The deny list and the keep list apply to user rules too. A rule cannot delete a protected folder:
+
+- `Program Files`, `%USERPROFILE%\.ssh` and `Windows` (except a short allow list) are protected with all their content.
+- Drive roots, the user profile, `Documents`, `Desktop`, `Downloads`, `Pictures`, `Videos`, `Music`, `OneDrive`, `AppData`, its `Local` and `Roaming` folders, `ProgramData` and the Public profile are protected as folders. A path whose last part matches every name (`*`, `*.*`, `**`, `?*`) directly in such a folder is refused, and `rules --check` reports it as an error. A path that names something inside it works, for example `%USERPROFILE%\Downloads\*.tmp`. So check such a rule with care.
+
+## Run or leave out single rules
+
+`scan` and `clean` take `--only <ids>` and `--skip <ids>`. The ids are separated by commas. The id `detected` stands for all detected folders. `--skip` is applied after `--only`. An unknown, missing or empty id stops the command with exit code 2, and nothing is deleted. A rule that is not `safe` still needs `--all`. `clean --only` is a dry run until you add `--yes`.
+
+```text
+cleanvibe scan --only npm-cache
+cleanvibe clean --only npm-cache,pip-cache
+cleanvibe clean --skip temp-user,chrome
+```
 
 ## Check your file
 
@@ -136,7 +149,7 @@ A broken **user** file does not stop CleanVibe. It prints `warning: <file> ignor
 
 ## Limits
 
-- The loader ignores unknown fields. A typo such as `"safee":true` does nothing. The rule is then not safe.
+- The loader ignores unknown fields. A typo such as `"safee":true` does nothing. The rule is then not safe. `rules --check` warns about it.
 - `safe` is `false` when you omit it.
 - There is no way to remove a built-in rule. Replace it with a rule that has a path that does not exist.
 
@@ -148,14 +161,14 @@ A broken **user** file does not stop CleanVibe. It prints `warning: <file> ignor
 - It queues the **real** path (junctions and 8.3 names resolved), not the path you typed.
 - Regular files only. A folder is never queued.
 - A file with a junction or symlink above it is never queued. It counts as locked.
-- Outside `%USERPROFILE%`, a file is never queued when a folder above it lets Everyone, Users or Authenticated Users delete, rename or change permissions (delete, delete child, write DACL, write owner, generic write). An unreadable permission list also refuses.
+- Outside `%USERPROFILE%`, a file is never queued when an account other than SYSTEM, Administrators or TrustedInstaller owns a folder above it, or can delete, rename or change permissions there. An owner or a permission list that cannot be read also refuses. Files below `%USERPROFILE%` are queued without this check.
 - The clean report shows how many files were queued ("queued for reboot"). The refusal reason shows as a message.
 
 Existing `PendingFileRenameOperations` entries are not read or changed.
 
 ## Detected folders and --recycle
 
-- `clean --recycle` needs `--all`. Only detected folders go to the Recycle Bin. Rule folders always delete permanently. Without `--all`, `clean --recycle` stops with exit code 2.
+- `clean --recycle` needs `--all`. Only detected folders go to the Recycle Bin. Rule folders always delete permanently. Without `--all`, or when `--only` or `--skip` leaves out the detected folders, `clean --recycle` stops with exit code 2.
 - The report shows the verb for each item: "freed" for rule folders, "recycled" for detected folders. The Total line splits the two amounts, for example `Total: freed 2.0 KB (deleted permanently) and recycled 1.0 KB`. The `--json` totals keep `bytes` as the full amount and add `recycled_bytes` for the recycled part.
 - A detected folder that belongs to an installed app is skipped while one of that app's exe files runs.
 
