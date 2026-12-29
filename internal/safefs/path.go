@@ -84,8 +84,9 @@ func CanonOrRaw(p string) string {
 	return filepath.Clean(p)
 }
 
-// UnderOrEq reports that p is root or below it. Case is ignored. The compare is by text only.
+// UnderOrEq reports that p is root or below it. Case, 8.3 names and the \\?\ prefix make no difference
+// (CV-CI-7: Windows reports a program that was started by an 8.3 path with that path). Junctions are not followed.
 func UnderOrEq(p, root string) bool {
-	p, root = strings.ToLower(filepath.Clean(p)), strings.ToLower(filepath.Clean(root))
+	p, root = Norm(p), Norm(root)
 	return p == root || strings.HasPrefix(p, root+`\`)
 }

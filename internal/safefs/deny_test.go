@@ -145,7 +145,7 @@ func FuzzClean_CanonicalUnderOrEq(f *testing.F) {
 		f.Add(`C:\Users\x`, `a\b`, i, i)
 	}
 	f.Fuzz(func(t *testing.T, root, sub string, m1, m2 uint8) {
-		_ = canonUnder(root, sub) // no panic
+		_ = UnderOrEq(root, sub) // no panic
 		if strings.ContainsAny(root+sub, "..:*?\"<>|\x00/~") && !strings.HasPrefix(root, `C:\`) {
 			return
 		}
@@ -156,10 +156,10 @@ func FuzzClean_CanonicalUnderOrEq(f *testing.F) {
 		if len(root) < 4 || root[1] != ':' || root[2] != '\\' || strings.HasSuffix(root, " ") || strings.HasSuffix(root, `\`) || strings.Contains(root, `\\`) {
 			return
 		}
-		if !canonUnder(mangle(root+`\`+sub, m1), mangle(root, m2)) {
+		if !UnderOrEq(mangle(root+`\`+sub, m1), mangle(root, m2)) {
 			t.Fatalf("%q not under %q", root+`\`+sub, root)
 		}
-		if canonUnder(mangle(root, m1), mangle(root+`\`+sub, m2)) {
+		if UnderOrEq(mangle(root, m1), mangle(root+`\`+sub, m2)) {
 			t.Fatalf("parent %q under child", root)
 		}
 	})

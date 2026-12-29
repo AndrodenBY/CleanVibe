@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"cleanvibe/internal/safefs"
@@ -132,12 +131,19 @@ func (r *record) setUndo(step string) error {
 	return err
 }
 
+// srcKey gives one comparable form of a move source (CV-CI-7). After the move the source is a junction, so
+// finalPath would give the target: only the parent is resolved, and the last part gets its long name.
+func srcKey(p string) string {
+	return safefs.Norm(filepath.Join(canonOrRaw(filepath.Dir(p)), filepath.Base(p)))
+}
+
 // newestFor returns the record that undo and doctor --resolve act on: the newest one for src that is
 // done. A newer unfinished record for src is an error, its folders are in an unknown state.
 func newestFor(rs []record, src string) (*record, error) {
 	var r *record
+	key := srcKey(src)
 	for i := range rs {
-		if strings.EqualFold(rs[i].Src, src) && (rs[i].State == stDone || !rs[i].final()) {
+		if (rs[i].State == stDone || !rs[i].final()) && srcKey(rs[i].Src) == key {
 			r = &rs[i]
 		}
 	}

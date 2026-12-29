@@ -14,6 +14,8 @@ import (
 	"time"
 	"unsafe"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -52,13 +54,13 @@ func (e *e2eEnv) lastRecord() record {
 // wantDone checks: junction, unchanged target, record done, registry on the target.
 func (e *e2eEnv) wantDone(h string) {
 	e.t.Helper()
-	if !junctionTo(e.src, e.dst) || e2eHash(e.t, e.dst) != h {
+	if !junctionTo(e.src, safefs.Long(e.dst)) || e2eHash(e.t, e.dst) != h {
 		e.t.Fatal("no junction to an unchanged target")
 	}
 	if r := e.lastRecord(); r.status() != stDone {
 		e.t.Fatalf("record is %s, want done", r.status())
 	}
-	if got := e.installLoc(); !strings.EqualFold(got, e.dst) {
+	if got := e.installLoc(); !strings.EqualFold(got, safefs.Long(e.dst)) {
 		e.t.Fatalf("InstallLocation %q, want the target", got)
 	}
 }
@@ -400,7 +402,7 @@ func TestMove_Undo_AC8_JournalWriteFailsChangesNothing(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "cannot write journal") {
 			t.Fatalf("cross=%v: %v", cross, err)
 		}
-		if !junctionTo(src, dst) || !intact(dst) || lastState(t) != stDone {
+		if !junctionTo(src, safefs.Long(dst)) || !intact(dst) || lastState(t) != stDone {
 			t.Fatal("undo changed something")
 		}
 	}
@@ -424,7 +426,7 @@ func TestMove_Undo_RestoredNotSavedKeepsTarget(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "cannot write journal") {
 		t.Fatal(err)
 	}
-	if !junctionTo(src, dst) || !intact(dst) || onlyRecord(t).Undo != undoUndoing {
+	if !junctionTo(src, safefs.Long(dst)) || !intact(dst) || onlyRecord(t).Undo != undoUndoing {
 		t.Fatalf("record %+v", onlyRecord(t))
 	}
 	if err := undo(nil); err != nil || lastState(t) != stDone {
@@ -447,7 +449,7 @@ func TestMove_Undo_RelinkFailsRecoveryRepairs(t *testing.T) {
 		t.Fatalf("err %v, record %+v", err, onlyRecord(t))
 	}
 	mkJunction, verifyFn = okJ, okV
-	if err := undo(nil); err != nil || !junctionTo(src, dst) || !intact(dst) || lastState(t) != stDone {
+	if err := undo(nil); err != nil || !junctionTo(src, safefs.Long(dst)) || !intact(dst) || lastState(t) != stDone {
 		t.Fatalf("not repaired: %v, %s", err, lastState(t))
 	}
 }

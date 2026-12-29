@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -52,7 +54,7 @@ func TestMove_T5_P3_RegistryUpdatedAndRestored(t *testing.T) {
 	if err := move(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if installLoc(t, up) != dst {
+	if installLoc(t, up) != safefs.Long(dst) {
 		t.Fatal("not updated")
 	}
 	if err := undo([]string{src}); err != nil {

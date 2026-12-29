@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"cleanvibe/internal/safefs"
 )
 
 // CV-E2E-1: real binary, real copy path, real junction.
@@ -90,7 +92,7 @@ func TestMove_E2E_MoveUpdateRegistryFlag(t *testing.T) {
 	if out, code := e.run([]string{"CLEANVIBE_FORCE_COPY=1"}, "move", "--update-registry", e.src, e.dst); code != 0 {
 		t.Fatal(out)
 	}
-	if got := e.installLoc(); !strings.EqualFold(got, e.dst) {
+	if got := e.installLoc(); !strings.EqualFold(got, safefs.Long(e.dst)) {
 		t.Fatalf("InstallLocation = %q, want %q", got, e.dst)
 	}
 	if out, code := e.run(nil, "undo", e.src); code != 0 {
@@ -216,7 +218,7 @@ func TestMove_E2E_ResolveReMove(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, out)
 	}
-	if !junctionTo(e.src, e.dst) || !e2eIsPlainDir(e.dst) || exists(e.dst+staleSuffix) || exists(e.src+".cleanvibe-old") {
+	if !junctionTo(e.src, safefs.Long(e.dst)) || !e2eIsPlainDir(e.dst) || exists(e.dst+staleSuffix) || exists(e.src+".cleanvibe-old") {
 		t.Fatalf("bad layout after --re-move: %s", out)
 	}
 	if b, _ := os.ReadFile(filepath.Join(e.dst, "data.txt")); string(b) != "updated-data" {
@@ -226,7 +228,7 @@ func TestMove_E2E_ResolveReMove(t *testing.T) {
 		t.Fatalf("journal states = %v, want [undone(retired) done]", st)
 	}
 	out, code = e.run(nil, "doctor")
-	if code != 0 || !strings.Contains(out, "OK  "+e.src) {
+	if code != 0 || !strings.Contains(out, "OK  "+safefs.Long(e.src)) {
 		t.Fatalf("doctor code %d: %s", code, out)
 	}
 	if out, _ := e.run(nil, "undo"); !strings.Contains(out, "retired") {

@@ -105,6 +105,7 @@ func TestOrphans_JSON_Report(t *testing.T) {
 func TestOrphans_JSON_Home(t *testing.T) {
 	_, local, roaming, _ := cleanSetup(t)
 	installedAppsFn = func() []appInfo { return []appInfo{{Name: "Android Studio"}} }
+	t.Setenv("PATH", "") // a gradle on PATH (the GitHub runner has one) also owns .gradle
 	home := homeFixture(t, ".gradle", ".oldtool", ".ssh", "Documents")
 	clSetenv(t, "USERPROFILE", home)
 	out, err := runClean(t, local, roaming, "--home", "--json")

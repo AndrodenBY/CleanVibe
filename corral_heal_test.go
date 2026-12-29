@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -42,7 +44,7 @@ func TestCorral_HealRepoint(t *testing.T) { // AC5
 func healSetup(t *testing.T) (root, appLnk, otherLnk, uninst string, rec corralRecord) {
 	t.Helper()
 	uninst = isolate(t)
-	root = t.TempDir()
+	root = safefs.Long(t.TempDir()) // as in a record of corral, which resolves its root
 	lnks := t.TempDir()
 	o := healLnkDirs
 	healLnkDirs = func() []string { return []string{lnks} }

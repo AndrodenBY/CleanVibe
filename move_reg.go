@@ -5,6 +5,8 @@ package main
 import (
 	"strings"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -30,6 +32,7 @@ func hiveKey(h string) registry.Key {
 
 // findInstallLocations lists uninstall entries whose InstallLocation is dir (read only).
 func findInstallLocations(dir string) (out []regChange) {
+	dir = safefs.Norm(dir)
 	for _, u := range uninstallRoots {
 		parent, err := registry.OpenKey(u.Root, u.Path, registry.ENUMERATE_SUB_KEYS)
 		if err != nil {
@@ -42,9 +45,9 @@ func findInstallLocations(dir string) (out []regChange) {
 			if err != nil {
 				continue
 			}
-			loc, _, _ := k.GetStringValue("InstallLocation") // ignored: missing value gives "", entry is skipped
-			k.Close()                                        // ignored: closing a read-only registry key
-			if strings.EqualFold(strings.TrimRight(loc, `\/`), dir) {
+			loc, _, _ := k.GetStringValue("InstallLocation")      // ignored: missing value gives "", entry is skipped
+			k.Close()                                             // ignored: closing a read-only registry key
+			if safefs.Norm(strings.TrimRight(loc, `\/`)) == dir { // an installer can write 8.3 names
 				out = append(out, regChange{u.Hive, u.Path + `\` + s, loc})
 			}
 		}

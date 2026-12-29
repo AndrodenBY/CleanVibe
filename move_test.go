@@ -260,8 +260,8 @@ func TestMove_9_UpdateRegistryOptIn(t *testing.T) {
 	if err := move(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if installLoc(t, up) != dst {
-		t.Fatalf("InstallLocation = %q, want %q", installLoc(t, up), dst)
+	if installLoc(t, up) != safefs.Long(dst) {
+		t.Fatalf("InstallLocation = %q, want %q", installLoc(t, up), safefs.Long(dst))
 	}
 	if rs := readJournal(t); rs[0].Reg[0].Value != src {
 		t.Fatalf("old value not journaled: %+v", rs[0].Reg)
@@ -386,6 +386,7 @@ func TestMove_DryRun_P1_CopyPlanChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	src, dst = safefs.Long(src), safefs.Long(dst) // the plan prints the long form
 	contains(t, out, "dry run", "space needed:", "hard-link extra:", "blockers: none", "lock holders: none",
 		"mode: copy", "[1/4]", "[2/4] copy "+src+" -> "+dst, "[3/4]", "[4/4]", "remove "+src+".cleanvibe-old")
 }
@@ -399,7 +400,7 @@ func TestMove_DryRun_P2_SameDrivePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, out, "mode: rename", "2. rename "+src+" -> "+dst, "3. junction")
+	contains(t, out, "mode: rename", "2. rename "+safefs.Long(src)+" -> "+safefs.Long(dst), "3. junction")
 }
 
 // Unfinished records: a warning, and no recovery (the record keeps its state).

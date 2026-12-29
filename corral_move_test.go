@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"cleanvibe/internal/safefs"
 )
 
 // corralRoot builds a root with n dlls (ProductName Foo), a bin folder with a file, and one unrelated app folder.
@@ -321,7 +323,7 @@ func TestCorral_LockedItemNamesHolder(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "[4242] Locker App") || !strings.Contains(err.Error(), "nothing was moved") {
 		t.Fatalf("err %v out %s", err, out)
 	}
-	if len(asked) != 1 || !strings.EqualFold(asked[0], locked) {
+	if len(asked) != 1 || !strings.EqualFold(asked[0], safefs.Long(locked)) {
 		t.Errorf("asked about %v, want only %s", asked, locked)
 	}
 	allIn(t, root, items)

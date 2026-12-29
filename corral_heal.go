@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -62,7 +64,10 @@ var healSetReg = func(hive, key, name string, typ uint32, val string) error {
 // icon from the from prefix to the to prefix. Values go in through the environment, never the command line.
 func setLnk(lnk, target, from, to string) error {
 	const ps = `$ErrorActionPreference='Stop'; $f=$env:CV_FROM; $t=$env:CV_TO
-function Move-CvPrefix($v){ if($f -and $v.StartsWith($f,[StringComparison]::OrdinalIgnoreCase) -and ($v.Length -eq $f.Length -or '\,'.IndexOf($v[$f.Length]) -ge 0)){ $t + $v.Substring($f.Length) } else { $v } }
+function Move-CvPrefix($v){ $l=$v
+if($v -match '^[a-z]:\\.*~'){ try{ $d=$v; while($d -and -not [IO.Directory]::Exists($d)){ $d=[IO.Path]::GetDirectoryName($d) }
+$l=[IO.Path]::GetFullPath($d)+$v.Substring($d.Length) }catch{} } # GetFullPath gives the long form of 8.3 names in a folder that exists
+if($f -and $l.StartsWith($f,[StringComparison]::OrdinalIgnoreCase) -and ($l.Length -eq $f.Length -or '\,'.IndexOf($l[$f.Length]) -ge 0)){ $t + $l.Substring($f.Length) } else { $v } }
 $s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:CV_LNK); $s.TargetPath=$env:CV_TARGET
 $s.WorkingDirectory=(Move-CvPrefix $s.WorkingDirectory); $s.IconLocation=(Move-CvPrefix $s.IconLocation); $s.Save()`
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps)
@@ -75,9 +80,10 @@ $s.WorkingDirectory=(Move-CvPrefix $s.WorkingDirectory); $s.IconLocation=(Move-C
 
 // movedTo maps a path inside a moved item to its new place.
 func movedTo(p string, items []corralItem) (it corralItem, np string, ok bool) {
+	p = safefs.Long(p)
 	for _, it := range items {
 		if underOrEq(p, it.From) {
-			return it, it.To + filepath.Clean(p)[len(filepath.Clean(it.From)):], true
+			return it, it.To + p[len(safefs.Long(it.From)):], true
 		}
 	}
 	return
@@ -85,16 +91,23 @@ func movedTo(p string, items []corralItem) (it corralItem, np string, ok bool) {
 
 // repoint replaces every moved path inside s and keeps quotes, arguments and ",index" (AC5).
 // A match must start at the beginning, after a quote or a space, and end at the end, '\', '"', ',' or a space.
+// The path in s can hold 8.3 names, so each possible end is tried and compared in the Norm form.
 func repoint(s string, items []corralItem) (string, bool) {
+	to := map[string]string{}
+	for _, it := range items {
+		to[safefs.Norm(it.From)] = it.To
+	}
 	var b strings.Builder
 	changed := false
 outer:
 	for i := 0; i < len(s); {
 		if i == 0 || s[i-1] == '"' || s[i-1] == ' ' {
-			for _, it := range items {
-				e := i + len(it.From)
-				if e <= len(s) && strings.EqualFold(s[i:e], it.From) && (e == len(s) || strings.IndexByte(`\", `, s[e]) >= 0) {
-					b.WriteString(it.To)
+			for e := i + 1; e <= len(s); e++ {
+				if e < len(s) && strings.IndexByte(`\", `, s[e]) < 0 {
+					continue
+				}
+				if np, ok := to[safefs.Norm(s[i:e])]; ok {
+					b.WriteString(np)
 					i, changed = e, true
 					continue outer
 				}
@@ -152,7 +165,7 @@ func (c healChange) apply(items []corralItem, undo bool) error {
 			return os.WriteFile(c.Path, b, 0o644)
 		}
 		it, _, _ := movedTo(c.Old, items)
-		return setLnk(c.Path, c.New, it.From, it.To)
+		return setLnk(c.Path, c.New, safefs.Long(it.From), it.To)
 	}
 	hive, key, _ := strings.Cut(c.Path, `\`)
 	v := c.New

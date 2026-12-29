@@ -158,8 +158,16 @@ func TestMove_T3_P7_OwnerPreserved(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := func(p string) string {
-		out, _ := exec.Command("powershell", "-NoProfile", "-Command", fmt.Sprintf("(Get-Acl -LiteralPath '%s').Owner", p)).Output()
-		return strings.TrimSpace(string(out))
+		// Not Get-Acl: powershell.exe under pwsh 7 inherits its PSModulePath and cannot load the module (CV-CI-7).
+		sd, err := windows.GetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sid, _, err := sd.Owner()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sid.String()
 	}
 	if a, b := owner(filepath.Join(src, "sub", "a.txt")), owner(filepath.Join(dst, "sub", "a.txt")); a == "" || a != b {
 		t.Fatalf("owner %q vs %q", a, b)

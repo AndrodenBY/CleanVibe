@@ -77,7 +77,7 @@ func TestMove_T4_P4_CrossMoveRecordsDone(t *testing.T) {
 		t.Fatalf("%+v", rs)
 	}
 	r := rs[0]
-	if r.State != stDone || r.Old != src+".cleanvibe-old" || r.PID != os.Getpid() || r.Same || len(r.Reg) != 1 || r.Reg[0].Value != src || r.Src != src || r.Dst != dst {
+	if r.State != stDone || r.Old != safefs.Long(src)+".cleanvibe-old" || r.PID != os.Getpid() || r.Same || len(r.Reg) != 1 || r.Reg[0].Value != src || r.Src != safefs.Long(src) || r.Dst != safefs.Long(dst) {
 		t.Fatalf("%+v", r)
 	}
 	if exists(r.Old) || !isJunction(src) {
@@ -96,7 +96,7 @@ func TestMove_T4_P5_CrossMoveUndoRoundTrip(t *testing.T) {
 	if err := move(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if installLoc(t, up) != dst {
+	if installLoc(t, up) != safefs.Long(dst) {
 		t.Fatal("registry not updated")
 	}
 	if err := undo([]string{src}); err != nil {

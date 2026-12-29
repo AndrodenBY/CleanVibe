@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"cleanvibe/internal/safefs"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -169,7 +171,7 @@ func TestMove_T8_N10_BackupRemovalFailureWarns(t *testing.T) {
 		}
 	})
 	old := src + ".cleanvibe-old"
-	contains(t, out, "warning", old)
+	contains(t, out, "warning", safefs.Long(old))
 	if lastState(t) != stDone || !isJunction(src) || !exists(old) {
 		t.Fatal("state wrong")
 	}

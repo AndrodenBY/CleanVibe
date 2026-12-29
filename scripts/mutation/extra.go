@@ -2,7 +2,7 @@ package main
 
 func init() {
 	muts = append(muts,
-		mut{"M17 norm keeps case", "internal/safefs/deny.go", "return strings.ToLower(filepath.Clean(p))\n}\n\n// long", "return filepath.Clean(p)\n}\n\n// long"},
+		mut{"M17 norm keeps case", "internal/safefs/deny.go", "return strings.ToLower(Long(p))", "return Long(p)"},
 		mut{"M18 norm keeps long-path prefix", "internal/safefs/deny.go", "p = strings.TrimPrefix(p, `\\\\?\\`)\n\tif strings.Contains(p, \"~\")", "if strings.Contains(p, \"~\")"},
 		mut{"M19 exact folder (profile) not denied", "internal/safefs/deny.go", "if normUnder(e, p) {", "if e != p && normUnder(e, p) {"},
 		mut{"M20 parent of protected folder not denied", "internal/safefs/deny.go", "if normUnder(e, p) {", "if e == p {"},
